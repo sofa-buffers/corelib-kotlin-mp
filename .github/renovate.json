@@ -11,6 +11,13 @@
         "gradle/actions/**"
       ],
       "allowedVersions": "<6"
+    },
+    {
+      "description": "The Kotlin version is a requirement on every consumer: an older compiler cannot read a newer klib (JS, Native). Raise it only on purpose, from the Dependency Dashboard.",
+      "matchPackageNames": [
+        "/^org\\.jetbrains\\.kotlin[.:]/"
+      ],
+      "dependencyDashboardApproval": true
     }
   ]
 }
