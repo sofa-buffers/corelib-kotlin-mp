@@ -7,7 +7,7 @@ import org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
-    kotlin("multiplatform") version "2.4.21"
+    kotlin("multiplatform") version "2.2.21"
     id("org.jetbrains.kotlinx.kover") version "0.9.11"
     id("org.jetbrains.dokka") version "2.3.1"
     `maven-publish`
@@ -69,7 +69,8 @@ kotlin {
             // Test-only: parse the shared assets/test_vectors.json conformance
             // suite. Values stay exact — kotlinx-serialization keeps a JSON
             // number as its literal text, so a u64 above 2^53 survives.
-            implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
+            // 1.9 is the last line Kotlin 2.2 can read.
+            implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
         }
     }
 }
