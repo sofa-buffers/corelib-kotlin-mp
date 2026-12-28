@@ -62,7 +62,7 @@ The import namespace is the package `org.sofabuffers.sofab` — the family's fix
 
 ### Requirements
 
-- **Kotlin 2.4+** and **Gradle 9.7.1** to build (the wrapper pins both).
+- **Kotlin 2.2+** in the consuming project. CI also builds with the newest release.
 - **JDK 17+** for the JVM target and for running the build.
 - **Node 18+** for the JS tests (the Kotlin JS plugin provisions its own).
 - **valgrind** for `bench/run_callgrind.sh` (the `.devcontainer/` image installs it).

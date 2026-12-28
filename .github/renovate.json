@@ -20,14 +20,15 @@
       "dependencyDashboardApproval": true
     },
     {
-      "description": "Used by the tests only (jvmTest), so it is kept current.",
+      "description": "Used by the tests only (jvmTest), so it is kept current, up to the last line the Kotlin minimum can read.",
       "matchManagers": [
         "gradle"
       ],
       "matchPackageNames": [
         "org.jetbrains.kotlinx:kotlinx-serialization-json"
       ],
-      "dependencyDashboardApproval": false
+      "dependencyDashboardApproval": false,
+      "allowedVersions": "<1.10"
     }
   ]
 }
