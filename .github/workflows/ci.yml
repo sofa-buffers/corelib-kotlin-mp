@@ -1,6 +1,10 @@
 name: CI
 
 on:
+  # A new compiler, runtime or runner image can break this library without a
+  # commit here, so the whole pipeline also runs every Monday.
+  schedule:
+    - cron: "10 4 * * 1"
   push:
     branches: [main]
   pull_request:
@@ -31,10 +35,10 @@ jobs:
       # Every leg's result must be visible: one failing JDK does not cancel the rest.
       fail-fast: false
       matrix:
-        # The minimum supported release (the build targets JVM 17) plus the next
-        # LTS. Kotlin's own toolchain, not the JDK, is what varies the output, so
-        # two legs are enough to catch a toolchain-version regression.
-        java: ['17', '21']
+        # The minimum supported release (the build targets JVM 17) plus the
+        # LTS lines after it. Kotlin's own toolchain, not the JDK, is what varies
+        # the output; `newest-kotlin` below covers that.
+        java: ['17', '21', '25']
     steps:
       - uses: actions/checkout@v7
 
@@ -75,6 +79,37 @@ jobs:
           name: kover-report
           path: build/reports/kover/report.xml
           retention-days: 1
+
+  # A consumer's Kotlin is usually newer than the one this library is built with,
+  # which is held at the minimum on purpose (.github/renovate.json).
+  newest-kotlin:
+    name: Build & test (newest Kotlin)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up JDK
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v5
+
+      - name: Switch to the newest Kotlin release
+        run: |
+          newest=$(curl -fsSL --retry 3 https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-gradle-plugin/maven-metadata.xml \
+            | grep -oE '<version>[0-9]+\.[0-9]+\.[0-9]+</version>' | grep -oE '[0-9.]+' | sort -V | tail -n 1)
+          echo "newest Kotlin: $newest"
+          sed -i -E "s/(kotlin\(\"multiplatform\"\) version )\"[^\"]+\"/\1\"$newest\"/" build.gradle.kts
+          grep -F "\"$newest\"" build.gradle.kts
+          # The Kotlin/JS toolchain pins npm packages of its own per release.
+          ./gradlew kotlinUpgradeYarnLock
+
+      - name: Build & test (all targets)
+        run: ./gradlew build --stacktrace
 
   coverage-badge:
     name: Coverage badge
