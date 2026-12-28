@@ -55,7 +55,7 @@ ENV PATH="$JAVA_HOME/bin:$PATH"
 # distribution exists so `gradle wrapper` can be run in a fresh checkout and so
 # the container has a usable build tool before any wrapper is committed.
 # renovate: datasource=gradle-version depName=gradle
-ARG GRADLE_VERSION=9.7.0
+ARG GRADLE_VERSION=9.9.4
 RUN curl -fsSL -o /tmp/gradle.zip "https://services.gradle.org/distributions/gradle-${GRADLE_VERSION}-bin.zip" \
     && unzip -q /tmp/gradle.zip -d /opt \
     && rm /tmp/gradle.zip \
