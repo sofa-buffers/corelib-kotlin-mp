@@ -5,6 +5,8 @@
  */
 import org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.targets.js.yarn.YarnPlugin
+import org.jetbrains.kotlin.gradle.targets.js.yarn.YarnRootExtension
 
 plugins {
     kotlin("multiplatform") version "2.2.21"
@@ -72,6 +74,18 @@ kotlin {
             // 1.9 is the last line Kotlin 2.2 can read.
             implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
         }
+    }
+}
+
+// The Kotlin/JS plugin runs the JS tests with a mocha that pins old versions of
+// these packages, which have known vulnerabilities. Test tooling only: nothing
+// here reaches a user of the library.
+rootProject.plugins.withType<YarnPlugin> {
+    rootProject.extensions.configure<YarnRootExtension> {
+        resolution("diff", "^8.0.4")
+        resolution("glob", "^14.0.6")
+        resolution("minimatch", "^11.0.8")
+        resolution("serialize-javascript", "^7.1.3")
     }
 }
 
