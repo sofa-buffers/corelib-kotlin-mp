@@ -23,7 +23,7 @@ concurrency:
 
 jobs:
   build-test:
-    name: Build & test (JDK ${{ matrix.java }})
+    name: Test (JDK ${{ matrix.java }})
     runs-on: ubuntu-latest
     # Bound the job so a wedged step fails loudly and points at itself instead of
     # sitting on a runner for GitHub's six-hour default. The account has 20
@@ -83,7 +83,7 @@ jobs:
   # A consumer's Kotlin is usually newer than the one this library is built with,
   # which is held at the minimum on purpose (.github/renovate.json).
   newest-kotlin:
-    name: Build & test (newest Kotlin)
+    name: Test (newest Kotlin)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -112,7 +112,7 @@ jobs:
         run: ./gradlew build --stacktrace
 
   coverage-badge:
-    name: Coverage badge
+    name: Coverage
     runs-on: ubuntu-latest
     # Downloads one XML artifact and renders two JSON files: 7-9 s observed.
     timeout-minutes: 10

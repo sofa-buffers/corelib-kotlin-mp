@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   build:
-    name: Build API documentation
+    name: Build
     runs-on: ubuntu-latest
     # Same reasoning as CI: an unbounded job can hold one of the account's 20
     # concurrent slots for six hours, and a hung step should name itself rather
@@ -63,7 +63,7 @@ jobs:
           path: build/dokka/html
 
   deploy:
-    name: Deploy to GitHub Pages
+    name: Deploy
     needs: build
     runs-on: ubuntu-latest
     # Pages deployment only: 10-47 s observed.
