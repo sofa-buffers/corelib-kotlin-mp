@@ -463,13 +463,18 @@ public class OStream(
      * header, then [length] raw bytes from [data] (already in wire /
      * little-endian order for floats).
      *
+     * A [FixlenType.FP32] payload of four bytes or a [FixlenType.FP64] payload of
+     * eight is a float value, so a NaN in it is written as the canonical one, like
+     * [writeFp32] and [writeFp64] do (CORELIB_PLAN §6.5); [data] itself is not
+     * changed.
+     *
      * This is the **byte-container** string entry point, so it carries the same
      * strict-UTF-8 encode obligation as [writeString] (CORELIB_PLAN §6.4,
      * MESSAGE_SPEC §8): with [FixlenType.STRING] the payload range is validated and
      * a malformed one is refused with [SofabError.ARGUMENT] *before* any byte is
      * emitted, so this API cannot produce a message that the family's own decoders
-     * reject. Every other sub-type — including [FixlenType.BLOB], the type for
-     * opaque bytes — passes through unvalidated at the cost of one comparison.
+     * reject. [FixlenType.BLOB], the type for opaque bytes, passes through
+     * unvalidated.
      *
      * @param id field id
      * @param data payload bytes
@@ -488,17 +493,36 @@ public class OStream(
             throw SofabException(SofabError.ARGUMENT, "invalid UTF-8 string payload")
         }
         writeIdTypeValue(id, T_FIXLEN, (length.toLong() shl 3) or subtype.raw.toLong())
+        if (subtype == FixlenType.FP32 || subtype == FixlenType.FP64) {
+            pushFloat(data, from, length, subtype)
+            return
+        }
         pushRaw(data, from, length)
+    }
+
+    /**
+     * The payload of a [writeFixlen] with a float [subtype], a NaN as the canonical
+     * one. Kept apart so that the other sub-types do not pay for it.
+     */
+    private fun pushFloat(data: ByteArray, from: Int, length: Int, subtype: FixlenType) {
+        // A window outside `data` is left to pushRaw, which refuses it on every
+        // target; an indexed read past the end is not an error on Kotlin/JS.
+        val inside = from in 0..data.size - length
+        if (inside && subtype == FixlenType.FP32 && length == 4) {
+            putLe32(canonicalFp32(leGetInt(data, from)))
+        } else if (inside && subtype == FixlenType.FP64 && length == 8) {
+            putLe64(canonicalFp64(leGetLong(data, from)))
+        } else {
+            pushRaw(data, from, length)
+        }
     }
 
     /**
      * Write a 32-bit float field.
      *
-     * The value's **raw** bits reach the wire — `toRawBits` never normalizes a NaN
-     * — so on a target with a native 32-bit float this is bit-exact for every
-     * value. On Kotlin/JS, where a [Float] is a double, a signaling NaN has already
-     * been quieted before it gets here; [writeFp32Bits] is the bit-exact entry
-     * point there (CORELIB_PLAN §6.5).
+     * Every value reaches the wire with its exact bits, except a NaN: it is
+     * written as `0x7FC00000`, whatever its sign, kind or payload (CORELIB_PLAN
+     * §4.6, §6.5).
      *
      * @param id field id
      * @param value value
@@ -508,36 +532,32 @@ public class OStream(
     }
 
     /**
-     * Write a 32-bit float field whose decoded wire bits were kept beside it:
-     * [rawBits] is written when [value] is still a NaN, [value] otherwise.
+     * Write a 32-bit float field whose decoded wire bits were kept beside it.
      *
-     * On Kotlin/JS a decoded signaling NaN reaches a `Float` quieted, so a
-     * message that re-encodes bit for bit (CORELIB_PLAN §6.5) keeps the wire
-     * pattern next to the value. The pattern only ever stands in for a NaN: a
-     * value assigned over the decoded one is not a NaN unless the caller made it
-     * one, and every non-NaN `Float` already carries its exact bits.
+     * A NaN has one encoding on the wire (CORELIB_PLAN §4.6), so the kept bits make
+     * no difference: this writes exactly what `writeFp32(id, value)` writes.
      *
      * @param id field id
      * @param value the value
-     * @param rawBits the bits the value was decoded from, or `null`
+     * @param rawBits the bits the value was decoded from, or `null`; not used
      */
+    @Suppress("UNUSED_PARAMETER")
     public fun writeFp32(id: Int, value: Float, rawBits: Int?) {
-        if (rawBits != null && value.isNaN()) writeFp32Bits(id, rawBits) else writeFp32Bits(id, value.toRawBits())
+        writeFp32Bits(id, value.toRawBits())
     }
 
     /**
-     * Write a 32-bit float field from its **raw wire bits** — the IEEE-754 binary32
-     * bit pattern, little-endian on the wire.
+     * Write a 32-bit float field from its IEEE-754 binary32 bit pattern,
+     * little-endian on the wire.
      *
-     * This is the bit-exact `fp32` path required by CORELIB_PLAN §6.5 for a
-     * decode → re-encode: paired with [Visitor.fp32Bits] it moves the four payload
-     * bytes through unchanged, so a signaling NaN survives even on a target whose
-     * only float value is a double.
+     * The counterpart of [Visitor.fp32Bits]. A NaN pattern is written as
+     * `0x7FC00000`, like [writeFp32] does; every other pattern goes out unchanged.
      *
      * @param id field id
      * @param bits IEEE-754 binary32 bit pattern
      */
     public fun writeFp32Bits(id: Int, bits: Int) {
+        val wire = canonicalFp32(bits)
         beginField(id)
         val p = pos
         // Header (<=5) + the constant one-byte fixlen_word + four payload bytes.
@@ -554,32 +574,34 @@ public class OStream(
                     p,
                     header or
                         (((4L shl 3) or F_FP32.toLong()) shl 8) or
-                        ((bits.toLong() and 0xFFFF_FFFFL) shl 16),
+                        ((wire.toLong() and 0xFFFF_FFFFL) shl 16),
                 )
                 pos = p + 6
                 return
             }
             val q = putVarint(b, p, header)
             b[q] = ((4 shl 3) or F_FP32).toByte()
-            leSetInt(b, q + 1, bits)
+            leSetInt(b, q + 1, wire)
             pos = q + 5
             return
         }
         writeVarint((id.toLong() shl 3) or T_FIXLEN.toLong())
         writeVarint((4L shl 3) or F_FP32.toLong())
-        putLe32(bits)
+        putLe32(wire)
     }
 
     /**
-     * Write a 64-bit float field. A native double holds all 64 bits verbatim on
-     * every target, so this is bit-exact everywhere and needs no raw counterpart
-     * (CORELIB_PLAN §6.5).
+     * Write a 64-bit float field.
+     *
+     * Every value reaches the wire with its exact bits, except a NaN: it is
+     * written as `0x7FF8000000000000`, whatever its sign, kind or payload
+     * (CORELIB_PLAN §4.6, §6.5).
      *
      * @param id field id
      * @param value value
      */
     public fun writeFp64(id: Int, value: Double) {
-        val bits = value.toRawBits()
+        val bits = canonicalBits(value)
         beginField(id)
         val p = pos
         // Header (<=5) + the constant one-byte fixlen_word + eight payload bytes.
@@ -689,7 +711,7 @@ public class OStream(
      * @param data blob bytes
      */
     public fun writeBlob(id: Int, data: ByteArray) {
-        writeFixlen(id, data, 0, data.size, FixlenType.BLOB)
+        writeBlob(id, data, 0, data.size)
     }
 
     /**
@@ -701,7 +723,12 @@ public class OStream(
      * @param length number of bytes
      */
     public fun writeBlob(id: Int, data: ByteArray, from: Int, length: Int) {
-        writeFixlen(id, data, from, length, FixlenType.BLOB)
+        // What writeFixlen does for a BLOB, without its tests for the other sub-types.
+        if (length < 0) {
+            throw SofabException(SofabError.ARGUMENT, "length $length")
+        }
+        writeIdTypeValue(id, T_FIXLEN, (length.toLong() shl 3) or F_BLOB.toLong())
+        pushRaw(data, from, length)
     }
 
     /**
@@ -991,14 +1018,15 @@ public class OStream(
     }
 
     /**
-     * Write an array of 32-bit floats.
+     * Write an array of 32-bit floats. A NaN element is written as `0x7FC00000`,
+     * every other element with its exact bits (see [writeFp32]).
      *
      * @param id field id
      * @param data elements
      */
     public fun writeArrayFp32(id: Int, data: FloatArray) {
-        // Where a float element is a double (Kotlin/JS), reading one would quiet a
-        // signaling NaN: the patterns go out through the raw-bits view instead.
+        // Where a float element is a double (Kotlin/JS), turning one into its bits is
+        // a conversion of its own: the patterns go out through the raw-bits view.
         val view = fp32BitsView(data)
         if (view != null) {
             writeArrayFp32Bits(id, view)
@@ -1010,26 +1038,22 @@ public class OStream(
         // distinguishable on the wire from an empty fp64 array. The payload loop
         // simply runs zero times when the array is empty.
         writeVarint((4L shl 3) or F_FP32.toLong())
-        var p = pos
-        if (end.toLong() - p >= data.size.toLong() * 4) {
-            // The whole payload fits: no element can overflow, so run a tight loop
-            // with no per-element room check or flush test.
-            val b = buffer
-            for (v in data) {
-                leSetInt(b, p, v.toRawBits())
-                p += 4
-            }
-            pos = p
+        if (end.toLong() - pos >= data.size.toLong() * 4) {
+            // The whole payload fits: no element can overflow, so it goes out in one
+            // piece, with no per-element room check or flush test.
+            copyFloats(data, buffer, pos)
+            pos += data.size * 4
             return
         }
         for (v in data) {
-            putLe32(v.toRawBits())
+            putLe32(canonicalBits(v))
         }
     }
 
     /**
-     * Write an array of 32-bit floats from their **raw wire bits**, the bit-exact
-     * `fp32` array path of CORELIB_PLAN §6.5 (see [writeFp32Bits]).
+     * Write an array of 32-bit floats from their IEEE-754 binary32 bit patterns. A
+     * NaN pattern is written as `0x7FC00000`, every other one unchanged (see
+     * [writeFp32Bits]).
      *
      * @param id field id
      * @param bits one IEEE-754 binary32 bit pattern per element
@@ -1039,21 +1063,32 @@ public class OStream(
         writeVarint((4L shl 3) or F_FP32.toLong())
         var p = pos
         if (end.toLong() - p >= bits.size.toLong() * 4) {
+            // Test each element, or, where a target makes that worthwhile, search a long
+            // array first and test only when it holds a NaN; see NAN_SEARCH_MIN.
             val b = buffer
-            for (v in bits) {
-                leSetInt(b, p, v)
-                p += 4
+            if (bits.size < NAN_SEARCH_MIN || holdsNaN(bits)) {
+                for (v in bits) {
+                    leSetInt(b, p, canonicalFp32(v))
+                    p += 4
+                }
+            } else {
+                for (v in bits) {
+                    leSetInt(b, p, v)
+                    p += 4
+                }
             }
             pos = p
             return
         }
         for (v in bits) {
-            putLe32(v)
+            putLe32(canonicalFp32(v))
         }
     }
 
     /**
-     * Write an array of 64-bit floats.
+     * Write an array of 64-bit floats. A NaN element is written as
+     * `0x7FF8000000000000`, every other element with its exact bits (see
+     * [writeFp64]).
      *
      * @param id field id
      * @param data elements
@@ -1063,18 +1098,13 @@ public class OStream(
         // §4.8: the fixlen_word is present even when the array is empty, so an
         // empty fp64 array stays distinguishable from an empty fp32 one.
         writeVarint((8L shl 3) or F_FP64.toLong())
-        var p = pos
-        if (end.toLong() - p >= data.size.toLong() * 8) {
-            val b = buffer
-            for (v in data) {
-                leSetLong(b, p, v.toRawBits())
-                p += 8
-            }
-            pos = p
+        if (end.toLong() - pos >= data.size.toLong() * 8) {
+            copyFloats(data, buffer, pos)
+            pos += data.size * 8
             return
         }
         for (v in data) {
-            putLe64(v.toRawBits())
+            putLe64(canonicalBits(v))
         }
     }
 
@@ -1234,6 +1264,18 @@ public class OStream(
          * the exact crossover is not sharp, and this sits comfortably past it.
          */
         const val ASCII_BULK_MIN = 16
+
+        /**
+         * Whether [bits] holds an fp32 NaN pattern: whether the largest magnitude is
+         * above infinity's. No early exit, which is what lets the JVM vectorize it.
+         */
+        fun holdsNaN(bits: IntArray): Boolean {
+            var top = 0
+            for (v in bits) {
+                top = maxOf(top, v and 0x7FFF_FFFF)
+            }
+            return top > 0x7F80_0000
+        }
 
         /**
          * Validate a buffer where it is handed over — at construction and at every

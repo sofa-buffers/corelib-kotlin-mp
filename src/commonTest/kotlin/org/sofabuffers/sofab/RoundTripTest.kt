@@ -80,7 +80,7 @@ class RoundTripTest {
     @Test
     fun reEncodingWhatWasDecodedReproducesTheBytes() {
         // decode -> re-encode is byte-identical, which is the property a relay or a
-        // transcoder depends on (and what §6.5's float rules exist to protect).
+        // transcoder depends on (a NaN excepted, which §6.5 normalizes).
         val wire = encode(512) { composite(it) }
         val out = ByteArray(512)
         val os = OStream(out)
@@ -199,8 +199,9 @@ class SkipTest {
 }
 
 /**
- * Re-encodes every decoded field onto an [OStream], moving `fp32` through its raw
- * wire bits so the round trip is bit-exact on every target (CORELIB_PLAN §6.5).
+ * Re-encodes every decoded field onto an [OStream], moving `fp32` through its
+ * wire bits. The encoder writes every NaN canonically (CORELIB_PLAN §6.5); every
+ * other value comes out bit for bit.
  */
 internal class ReEncoder(private val os: OStream) : Visitor {
     private var arrayId = -1

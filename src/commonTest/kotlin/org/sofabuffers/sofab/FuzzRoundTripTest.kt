@@ -29,6 +29,9 @@ class FuzzRoundTripTest {
         "the quick brown fox jumps over the lazy dog, twice over for length",
     )
 
+    /** An fp32 pattern as it goes on the wire: every NaN is the canonical one (§6.5). */
+    private fun wireBits(bits: Int): Int = if (Float.fromBits(bits).isNaN()) 0x7FC0_0000 else bits
+
     /** Write one random field, and return the events it must produce. */
     private fun writeField(os: OStream, rnd: Random, id: Int, depth: Int, ev: MutableList<String>) {
         when (rnd.nextInt(if (depth < 3) 11 else 10)) {
@@ -50,12 +53,12 @@ class FuzzRoundTripTest {
             3 -> {
                 val bits = rnd.nextInt()
                 os.writeFp32Bits(id, bits)
-                ev.add("f32:$id:$bits")
+                ev.add("f32:$id:${wireBits(bits)}")
             }
             4 -> {
                 val v = Double.fromBits(rnd.nextLong())
                 os.writeFp64(id, v)
-                ev.add("f64:$id:${v.toRawBits()}")
+                ev.add("f64:$id:${if (v.isNaN()) 0x7FF8_0000_0000_0000L else v.toRawBits()}")
             }
             5 -> {
                 val text = texts[rnd.nextInt(texts.size)]
@@ -83,7 +86,7 @@ class FuzzRoundTripTest {
                 val a = IntArray(rnd.nextInt(0, 8)) { rnd.nextInt() }
                 os.writeArrayFp32Bits(id, a)
                 ev.add("arr:$id:FP32:${a.size}")
-                for (v in a) ev.add("f32:$id:$v")
+                for (v in a) ev.add("f32:$id:${wireBits(v)}")
             }
             else -> {
                 // A sequence: a fresh id scope, closed with the frame kept so the

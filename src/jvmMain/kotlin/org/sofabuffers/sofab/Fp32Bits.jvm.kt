@@ -5,5 +5,8 @@
  */
 package org.sofabuffers.sofab
 
-/** A `Float` holds every binary32 pattern unchanged here: no view is needed. */
+/** A `Float` and its bits convert for free here: no view is needed. */
 internal actual fun fp32BitsView(a: FloatArray): IntArray? = null
+
+/** Below this, starting a second loop costs more than a test per element. */
+internal actual const val NAN_SEARCH_MIN: Int = 16

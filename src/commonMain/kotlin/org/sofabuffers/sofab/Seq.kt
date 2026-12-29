@@ -137,10 +137,9 @@ public object Seq {
 
     /**
      * Store the fp32 element [bits] — the pattern [Visitor.fp32Bits] delivers — at
-     * index [i] of [a], unchanged: through [view] (from [fp32BitsView]) where there
-     * is one, as `Float.fromBits(bits)` where there is not. Either way a signaling
-     * NaN keeps its quiet bit clear (CORELIB_PLAN §6.5), and
-     * [OStream.writeArrayFp32] writes it back bit for bit.
+     * index [i] of [a]: through [view] (from [fp32BitsView]) where there is one, as
+     * `Float.fromBits(bits)` where there is not. A NaN pattern is stored as a NaN,
+     * and [OStream.writeArrayFp32] writes it back as the canonical one.
      */
     @Suppress("NOTHING_TO_INLINE")
     public inline fun putFp32Bits(a: FloatArray, view: IntArray?, i: Int, bits: Int) {
@@ -149,9 +148,8 @@ public object Seq {
 
     /**
      * [bits] if it is an fp32 NaN pattern, `null` otherwise: what a message keeps
-     * beside a decoded fp32 SCALAR so that [OStream.writeFp32] (value, raw bits)
-     * re-emits a signaling NaN unchanged. Every other pattern round-trips through
-     * the `Float` itself, so nothing is kept for it.
+     * beside a decoded fp32 SCALAR to see which NaN was received. It has no effect
+     * on the encode: [OStream.writeFp32] writes every NaN as the canonical one.
      */
     @Suppress("NOTHING_TO_INLINE")
     public inline fun fp32NaNBits(bits: Int): Int? = if ((bits and 0x7FFF_FFFF) > 0x7F80_0000) bits else null
