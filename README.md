@@ -32,8 +32,8 @@ language-neutrally in the
 The hot paths are the ones the reference Java port uses — an eight-byte store per
 varint, a cursor advanced over a contiguous buffer, no per-field allocation —
 reached from common code through a per-target `expect`/`actual` for the
-little-endian word access alone (byte-array `VarHandle`s on the JVM, indexed
-shifts elsewhere). Measured in instructions retired per op, it lands **within
+little-endian word access (byte-array `VarHandle`s on the JVM, indexed shifts
+elsewhere) and the bulk copy of a float array. Measured in instructions retired per op, it lands **within
 about 1 % of `corelib-java`** on the shared workloads, and ahead of it on one
 (see [Benchmarks](#benchmarks)).
 
@@ -83,8 +83,8 @@ The import namespace is the package `org.sofabuffers.sofab` — the family's fix
 | Chunking costs only what straddles | Whole fields are decoded by a cursor advanced over the buffer; only the one construct that would run past the end of the supplied bytes goes through the resumable byte-at-a-time machine, and the rest of the chunk goes straight back to the bulk path — inside an array as much as between fields. A boundary in a 200-element array costs one element, not the remainder (`StreamingTest` asserts it). |
 | No allocation after construction | State lives in caller-provided arrays plus one small object per direction, whose fixed-size working state — the encoder's `MAX_DEPTH` hold-back run, the decoder's 8-byte scalar landing zone — is sized in the constructor. After that, `write`, `flush` and `feed` allocate nothing at all, and no wire number sizes anything. Scalars stay primitive (`Long` / `Double`) — no boxing on the hot path on JVM and native. |
 | Sparse sequence framing, still one pass | `writeSequenceBeginLazy` holds a sequence header back until a child is actually written, so a sequence-typed **field** with no content is omitted rather than framed empty — decided in a single forward pass, with no sub-message buffering. `writeSequenceEnd` drops such a sequence; `writeSequenceEndKeep` forces the frame out where it carries information (a wrapper-array **element**, whose presence gives the array its length). Held-back ids are encoder state, not buffer content, so a one-byte output buffer still produces the one-shot bytes, and the run reaches the full `MAX_DEPTH` (255), sized once when the `OStream` is constructed. |
-| Bit-exact floats on every target | `fp32` travels as **raw wire bits**: the decoder calls `Visitor.fp32Bits`, whose default widens to `Float` and calls `fp32`, and `OStream.writeFp32Bits` writes them back. That pair is what makes a signaling NaN round-trip on Kotlin/JS, where every `Float` is a double and passing the value through one sets the quiet bit. A value consumer overrides `fp32` and never sees the difference. |
-| One codec, four runtimes | The whole encoder and decoder are `commonMain`. Only the little-endian word access is per-target (`expect`/`actual`), and the same `commonTest` suite runs on JVM, Node and native. |
+| Same float bytes on every target | Every finite value, `±0` and `±inf` go out with their exact bits. A NaN has **one encoding**: whatever its sign, kind or payload, every writer puts `0x7FC00000` (`fp32`) or `0x7FF8000000000000` (`fp64`) on the wire, as a scalar and as an array element. The decoder accepts every NaN pattern and delivers a NaN. `Visitor.fp32Bits` and `OStream.writeFp32Bits` carry an `fp32` as its bit pattern for a relay that needs no `Float`; a value consumer overrides `fp32`. |
+| One codec, four runtimes | The whole encoder and decoder are `commonMain`. Only the little-endian word access and the bulk copy of a float array are per-target (`expect`/`actual`), and the same `commonTest` suite runs on JVM, Node and native. |
 | No reflection, no runtime codegen | Plain function calls and one interface with default methods. Fits GraalVM native-image, Kotlin/Native and locked-down runtimes alike. |
 | Reserve-offset | `OStream(buf, offset)` leaves room at the front for a lower-layer protocol header, saving a copy — and a sink can re-arm that room in every flushed unit. |
 | Generated-code friendly | Every `Visitor` member has a default no-op, so a sink overrides only what it needs; unknown fields are skipped by doing nothing. `arrayBulk` lets a consumer hand back a destination array and take a whole integer array without a callback per element. |
@@ -386,7 +386,7 @@ that could drift — driven through encode, chunked encode, decode, chunked deco
 skip-ids (whole and one byte at a time) and roundtrip — each scenario printing how
 many vectors and checks it ran — plus the malformed-input and truncation tables, the
 chunk-lifetime scrub, the taking- and copying-sink handovers, the `arrayBulk`
-narrowing and destination rules, the fp32 signaling-NaN round trip and the
+narrowing and destination rules, the one encoding of a NaN and the
 JVM-only allocation measurement.
 
 `SequenceGrowthTest` runs the file's third top-level block (CORELIB_PLAN §7.2

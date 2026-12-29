@@ -241,6 +241,9 @@ class AllocationTest {
         os.writeArrayUnsigned(8, ARRAY)
         os.writeArrayFp64(9, FP64S)
         os.writeBlob(10, BLOB)
+        os.writeArrayFp32(11, FP32S)
+        os.writeArrayFp32Bits(12, FP32_BITS)
+        os.writeFixlen(13, BLOB, 0, 4, FixlenType.FP32)
         var d = 0
         while (d < Sofab.MAX_DEPTH - 1) {
             os.writeSequenceBeginLazy(1)
@@ -285,7 +288,10 @@ class AllocationTest {
         const val REPS = 2_000
 
         private val ARRAY = longArrayOf(1, 300, 70_000, Long.MIN_VALUE)
-        private val FP64S = doubleArrayOf(1.5, 2.5, 3.5)
+        // Long enough for the float array writers to work in blocks, with a NaN in one.
+        private val FP64S = DoubleArray(75) { if (it == 3) Double.NaN else it + 0.5 }
+        private val FP32S = FloatArray(FP64S.size) { FP64S[it].toFloat() }
+        private val FP32_BITS = IntArray(FP32S.size) { FP32S[it].toRawBits() }
         private val BLOB = ByteArray(37) { it.toByte() }
 
         /**

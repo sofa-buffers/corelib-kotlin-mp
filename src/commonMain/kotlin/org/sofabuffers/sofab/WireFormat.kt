@@ -44,8 +44,36 @@ internal const val FIXLEN_MAX: Long = Int.MAX_VALUE.toLong()
 /** Number of value bits; bounds the maximum varint length (64-bit value type). */
 internal const val VALUE_BITS: Int = 64
 
+/** The one encoding of an `fp32` NaN on the wire (CORELIB_PLAN §4.6). */
+internal const val NAN_FP32: Int = 0x7FC0_0000
+
+/** The one encoding of an `fp64` NaN on the wire (CORELIB_PLAN §4.6). */
+internal const val NAN_FP64: Long = 0x7FF8_0000_0000_0000L
+
 /** One per byte lane: the continuation bit of each of eight varint bytes. */
 internal const val CONT_BITS: Long = -0x7f7f7f7f7f7f7f80L // 0x8080_8080_8080_8080
+
+/** [bits] as they go on the wire: any NaN pattern becomes [NAN_FP32]. */
+internal fun canonicalFp32(bits: Int): Int = if ((bits and 0x7FFF_FFFF) > 0x7F80_0000) NAN_FP32 else bits
+
+/** [bits] as they go on the wire: any NaN pattern becomes [NAN_FP64]. */
+internal fun canonicalFp64(bits: Long): Long =
+    if ((bits and Long.MAX_VALUE) > 0x7FF0_0000_0000_0000L) NAN_FP64 else bits
+
+/**
+ * The wire bits of [v], any NaN as [NAN_FP32].
+ *
+ * Kotlin has no fast-math mode on any target, so the value test is reliable. It is
+ * used where a value is at hand because it is cheaper than testing the bits: fewer
+ * instructions on the JVM, and on Kotlin/JS no 64-bit arithmetic, which is emulated
+ * there. It is written `v != v` because `isNaN()` on a `Double` is a call into the C
+ * library on Kotlin/Native. `toBits()` is not used: on Kotlin/JS it reads back
+ * whatever pattern the engine gives its own NaN.
+ */
+internal fun canonicalBits(v: Float): Int = if (v != v) NAN_FP32 else v.toRawBits()
+
+/** The wire bits of [v], any NaN as [NAN_FP64]; see the `Float` overload. */
+internal fun canonicalBits(v: Double): Long = if (v != v) NAN_FP64 else v.toRawBits()
 
 /** ZigZag-encode a signed value to its unsigned varint representation. */
 internal fun zigzagEncode(v: Long): Long = (v shl 1) xor (v shr 63)

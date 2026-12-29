@@ -54,14 +54,15 @@ public interface Visitor {
      *
      * This is the callback the decoder actually invokes for every `fp32`
      * position, and its default implementation widens the bits into a [Float] and
-     * calls [fp32]. Two hooks exist for one wire type because of the
-     * signaling-NaN hazard of CORELIB_PLAN §6.5: an `fp32` payload must round-trip
-     * **bit-for-bit**, and on a target whose only float value is a double
-     * (Kotlin/JS) passing the value through [Float] sets the quiet bit and
-     * destroys a signaling NaN. A consumer that re-encodes — a transcoder, a
-     * relay, a round-trip test — overrides **this** method and hands the bits to
-     * [OStream.writeFp32Bits] unchanged; a consumer that only wants the value
-     * overrides [fp32] and pays one forwarding call the JIT removes.
+     * calls [fp32]. A consumer that only passes the field on — a transcoder, a
+     * relay — may override **this** method and hand the bits to
+     * [OStream.writeFp32Bits]; a consumer that wants the value overrides [fp32] and
+     * pays one forwarding call the JIT removes.
+     *
+     * The decoder accepts every NaN pattern and delivers it here as it was
+     * received. An encoder writes each of them as the one canonical NaN
+     * (CORELIB_PLAN §4.6), so a decode and re-encode normalizes a foreign NaN and
+     * keeps every other value bit for bit, whichever of the two hooks it uses.
      *
      * @param id field id
      * @param bits the IEEE-754 binary32 bit pattern, exactly as it was on the wire
@@ -73,10 +74,9 @@ public interface Visitor {
     /**
      * A 32-bit float field, or an `fp32` array element, as a value.
      *
-     * Reached through the default implementation of [fp32Bits]. On a target with
-     * a native 32-bit float (Kotlin/JVM, Kotlin/Native) the value is bit-exact;
-     * on Kotlin/JS, where every float is a double, a signaling NaN is quieted on
-     * the way here — see [fp32Bits].
+     * Reached through the default implementation of [fp32Bits]. Every value but a
+     * NaN has its exact bits; a NaN arrives as a NaN, with whichever pattern the
+     * target gives it.
      *
      * @param id field id
      * @param value the value
@@ -86,9 +86,8 @@ public interface Visitor {
     /**
      * A 64-bit float field, or an `fp64` array element.
      *
-     * No raw-bits counterpart is needed: a native double holds all 64 bits
-     * verbatim on every target, so `value.toRawBits()` is the wire payload
-     * (CORELIB_PLAN §6.5).
+     * Every value but a NaN has its exact bits; a NaN arrives as a NaN, with
+     * whichever pattern the target gives it.
      *
      * @param id field id
      * @param value the value

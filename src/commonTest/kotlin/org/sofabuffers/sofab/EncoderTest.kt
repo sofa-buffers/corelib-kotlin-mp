@@ -309,6 +309,8 @@ class EncoderTest {
             encode { it.writeFixlen(0, ByteArray(4), 0, -1, FixlenType.BLOB) }
         }
         assertEquals(SofabError.ARGUMENT, e.error)
+        val be = assertFailsWith<SofabException> { encode { it.writeBlob(0, ByteArray(4), 0, -1) } }
+        assertEquals(SofabError.ARGUMENT, be.error)
     }
 
     @Test
