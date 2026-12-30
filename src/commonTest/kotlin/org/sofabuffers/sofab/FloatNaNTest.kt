@@ -189,6 +189,26 @@ class FloatNaNTest {
     }
 
     @Test
+    fun aVeryLongArrayIsCanonicalAroundEveryBlockBorder() {
+        // From 256 elements on the JVM copies an fp32 array at once and tests it in
+        // blocks of 256.
+        for (n in listOf(255, 256, 257, 511, 512, 513, 700)) {
+            for (at in listOf(-1, 0, 1, 254, 255, 256, 257, 511, 512, n - 2, n - 1)) {
+                val nans = if (at < 0) emptySet() else setOf(at, n - 1)
+                val f32 = IntArray(n) { if (it in nans) nan32[(at + it) % nan32.size] else exact32[it % exact32.size] }
+                val f64 = LongArray(n) { if (it in nans) nan64[(at + it) % nan64.size] else exact64[it % exact64.size] }
+                val expected32 = "0d" + count(n) + "20" +
+                    f32.joinToString("") { if (it in nan32) canonical32 else hex(le32(it)) }
+                val expected64 = "0d" + count(n) + "41" +
+                    f64.joinToString("") { if (it in nan64) canonical64 else hex(le64(it)) }
+                val what = "n=$n at=$at"
+                assertEquals(expected32, hex(encode(expected32.length / 2) { it.writeArrayFp32(1, floats(f32)) }), what)
+                assertEquals(expected64, hex(encode(expected64.length / 2) { it.writeArrayFp64(1, doubles(f64)) }), what)
+            }
+        }
+    }
+
+    @Test
     fun aBlockWithSeveralNaNsLeavesTheRestOfALongArrayAlone() {
         // From one NaN in a block up to a block of nothing else, with a single one near
         // the end of the array: the writers may change method in between. The block is the

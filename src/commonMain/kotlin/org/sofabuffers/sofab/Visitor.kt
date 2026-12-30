@@ -186,18 +186,20 @@ public interface Visitor {
     public fun arrayBegin(id: Int, kind: ArrayKind, count: Int) {}
 
     /**
-     * Offer to take an **integer** array's elements in bulk instead of one call at
-     * a time. Asked once per array, immediately after [arrayBegin] and before any
-     * element, for [ArrayKind.UNSIGNED] and [ArrayKind.SIGNED] arrays with at
-     * least one element.
+     * Offer to take an array's elements in bulk instead of one call at a time.
+     * Asked once per array, immediately after [arrayBegin] and before any element,
+     * for every array with at least one element.
      *
-     * Return a [ByteArray], [ShortArray], [IntArray] or [LongArray] of **at least
-     * `count`** elements and the decoder writes straight into `[0, count)` —
-     * already ZigZag-decoded for a signed array, exactly the values [signed] would
-     * have delivered — with no per-element callback at all, then calls
-     * [arrayBulkEnd]. Return `null`, the default, or anything that is not one of
-     * those four types, and the offer is declined: the elements arrive through
-     * [unsigned] / [signed] as before.
+     * For an integer array, return a [ByteArray], [ShortArray], [IntArray] or
+     * [LongArray], for an [ArrayKind.FP32] array a [FloatArray] and for an
+     * [ArrayKind.FP64] array a [DoubleArray], each of **at least `count`** elements,
+     * and the decoder writes straight into `[0, count)` — already ZigZag-decoded for
+     * a signed array, exactly the values [signed] would have delivered — with no
+     * per-element callback at all, then calls [arrayBulkEnd]. A NaN arrives in a
+     * float array as a NaN, with whichever pattern the target gives it. Return
+     * `null`, the default, or anything of another type, and the offer is declined:
+     * the elements arrive through [unsigned] / [signed] / [fp32Bits] / [fp64] as
+     * before.
      *
      * **A destination of the right type but fewer than `count` elements is
      * refused**, with [SofabError.ARGUMENT] (CORELIB_PLAN §6.6.3, §6.3): the
@@ -206,7 +208,7 @@ public interface Visitor {
      * grown and never silently downgraded to per-element delivery — a consumer that
      * sized against a different number is told so.
      *
-     * **The array's width is a bound.** Handing back a narrower array than
+     * **An integer array's width is a bound.** Handing back a narrower array than
      * [LongArray] says the elements are declared that wide, so a value that does
      * not fit it is malformed input (MESSAGE_SPEC §7.1) and the decode fails with
      * [SofabError.INVALID_MSG] — zero-extended against the width for an
@@ -215,9 +217,9 @@ public interface Visitor {
      * array at all: the check and the narrowing happen in the same pass that
      * decodes, instead of a second one afterwards.
      *
-     * The return type is [Any] rather than four overloads because the decoder must
-     * resolve the destination in ONE virtual call per array — asking four times,
-     * three of them for null, costs more than the pass it saves.
+     * The return type is [Any] rather than one overload per type because the decoder
+     * must resolve the destination in ONE virtual call per array — asking once per
+     * type costs more than the pass it saves.
      *
      * **`count` is untrusted.** It is the wire's claim, bounded only by the format
      * ceiling. Return `null` unless the array's length is already bounded by
@@ -225,7 +227,7 @@ public interface Visitor {
      * becomes an up-front allocation.
      *
      * @param id field id
-     * @param kind [ArrayKind.UNSIGNED] or [ArrayKind.SIGNED]
+     * @param kind element category, as in [arrayBegin]
      * @param count number of elements the wire announced
      * @return destination of at least `count` elements, or `null` for per-element
      */

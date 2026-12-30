@@ -1,5 +1,5 @@
 /*
- * SofaBuffers Kotlin/Native — copying a float array to the wire.
+ * SofaBuffers Kotlin/Native — copying a float array to and from the wire.
  *
  * SPDX-License-Identifier: MIT
  */
@@ -97,5 +97,17 @@ internal actual fun copyFloats(data: DoubleArray, b: ByteArray, p: Int) {
         leSetLong(b, at, canonicalBits(data[i]))
         i++
         at += 8
+    }
+}
+
+internal actual fun loadFloats(data: ByteArray, p: Int, dst: FloatArray, at: Int, n: Int) {
+    for (i in 0 until n) {
+        dst[at + i] = Float.fromBits(leGetInt(data, p + i * 4))
+    }
+}
+
+internal actual fun loadFloats(data: ByteArray, p: Int, dst: DoubleArray, at: Int, n: Int) {
+    for (i in 0 until n) {
+        dst[at + i] = Double.fromBits(leGetLong(data, p + i * 8))
     }
 }

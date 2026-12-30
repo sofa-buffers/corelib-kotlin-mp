@@ -223,6 +223,43 @@ class AllocationTest {
         assertEquals(DecodeStatus.INCOMPLETE, hostileOutcome, "the hostile count is still awaited")
     }
 
+    /**
+     * A long float array is copied through two small buffer views, the one exception
+     * the README names: they cost the same for every length, and a short array has none.
+     */
+    @Test
+    fun aFloatArrayCostsAtMostItsTwoViews() {
+        for (n in intArrayOf(32, 300, 30_000)) {
+            val limit = if (n < 64) 0L else 128L
+            val reps = 1_000
+            val f32 = FloatArray(n) { it + 0.5f }
+            val f64 = DoubleArray(n) { it + 0.5 }
+            val buf = ByteArray(n * 12 + 16)
+            val os = OStream(buf)
+            val encoded = measure(reps) {
+                os.reset(buf)
+                os.writeArrayFp32(1, f32)
+                os.writeArrayFp64(2, f64)
+            }
+            assertTrue(encoded <= reps * limit, "encode, $n elements: $encoded bytes in $reps runs")
+            val to32 = FloatArray(n)
+            val to64 = DoubleArray(n)
+            val v = object : Visitor {
+                override fun arrayBulk(id: Int, kind: ArrayKind, count: Int): Any =
+                    if (kind == ArrayKind.FP32) to32 else to64
+            }
+            val input = IStream()
+            val used = os.bytesUsed
+            val decoded = measure(reps) {
+                input.reset()
+                input.feed(buf, 0, used, v)
+            }
+            // One pair of views for each of the two arrays.
+            assertTrue(decoded <= reps * limit * 2, "decode, $n elements: $decoded bytes in $reps runs")
+            assertTrue(f32.contentEquals(to32) && f64.contentEquals(to64))
+        }
+    }
+
     // --- fixtures ------------------------------------------------------------
 
     /**
