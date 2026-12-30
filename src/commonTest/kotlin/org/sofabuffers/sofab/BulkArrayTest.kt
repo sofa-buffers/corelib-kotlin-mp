@@ -290,7 +290,7 @@ class BulkArrayTest {
     }
 
     @Test
-    fun theOfferIsNotMadeForAnEmptyOrFloatArray() {
+    fun theOfferIsNotMadeForAnEmptyArray() {
         var offers = 0
         val v = object : Visitor {
             override fun arrayBulk(id: Int, kind: ArrayKind, count: Int): Any? {
@@ -299,8 +299,8 @@ class BulkArrayTest {
             }
         }
         IStream().feed(encode { it.writeArrayUnsigned(1, LongArray(0)) }, v)
-        IStream().feed(encode { it.writeArrayFp32(1, floatArrayOf(1f, 2f)) }, v)
-        IStream().feed(encode { it.writeArrayFp64(1, doubleArrayOf(1.0)) }, v)
+        IStream().feed(encode { it.writeArrayFp32(1, FloatArray(0)) }, v)
+        IStream().feed(encode { it.writeArrayFp64(1, DoubleArray(0)) }, v)
         assertEquals(0, offers)
     }
 

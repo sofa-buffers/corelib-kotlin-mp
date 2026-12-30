@@ -1,5 +1,5 @@
 /*
- * SofaBuffers Kotlin Multiplatform — copying a float array to the wire.
+ * SofaBuffers Kotlin Multiplatform — copying a float array to and from the wire.
  *
  * SPDX-License-Identifier: MIT
  */
@@ -20,6 +20,15 @@ internal expect fun copyFloats(data: FloatArray, b: ByteArray, p: Int)
 
 /** The `fp64` counterpart of the overload above, with [NAN_FP64]. */
 internal expect fun copyFloats(data: DoubleArray, b: ByteArray, p: Int)
+
+/**
+ * Load [n] little-endian elements of [data] from [p] on into [dst] at [at]. The caller has
+ * checked both ranges. A NaN stays a NaN, with whichever pattern the target gives it.
+ */
+internal expect fun loadFloats(data: ByteArray, p: Int, dst: FloatArray, at: Int, n: Int)
+
+/** The `fp64` counterpart of the overload above. */
+internal expect fun loadFloats(data: ByteArray, p: Int, dst: DoubleArray, at: Int, n: Int)
 
 /**
  * Put the elements of [data] from [from] to its end into [b] from [at] on, testing each

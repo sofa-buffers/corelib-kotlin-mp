@@ -22,12 +22,18 @@ private const val S_FIXLEN_VAL = 5
 private const val S_FIXLEN_RAW = 6
 private const val S_ARRAY_COUNT = 7
 
-/** [IStream.bulkW] values: no offer taken, then the four destination widths. */
+/** [IStream.bulkW] values: no offer taken, then the six destination types. */
 private const val W_NONE = 0
 private const val W_BYTE8 = 1
 private const val W_SHORT16 = 2
 private const val W_INT32 = 3
 private const val W_LONG64 = 4
+private const val W_FP32 = 5
+private const val W_FP64 = 6
+
+/** The `fixlen_word` of every valid fp32 and fp64 value: width and sub-type. */
+private const val FP32_WORD = (4 shl 3) or F_FP32
+private const val FP64_WORD = (8 shl 3) or F_FP64
 
 /** Shared zero-length payload handed to the visitor for an empty string/blob. */
 private val EMPTY = ByteArray(0)
@@ -142,20 +148,16 @@ public class IStream {
     private var fixlenRemaining = 0
 
     /**
-     * Landing zone for a float payload split across feeds — eight bytes, the
-     * widest fixlen scalar the format carries.
-     *
-     * **Sized at construction** (CORELIB_PLAN §6.6.2): its size comes from this
-     * document, never from the wire, so it is bounded working state and belongs in
-     * the constructor. Allocating it on the first straddling float would put an
-     * allocation on a `feed` path, which §6.6 forbids.
+     * The first [accLen] bytes of a float payload split across feeds, first byte
+     * lowest and the rest zero. A [Long] holds the widest one, so the decoder needs
+     * no array for it, neither at construction nor on a `feed` path.
      */
-    private val acc = ByteArray(8)
+    private var acc = 0L
     private var accLen = 0
 
     /**
      * Destination of an accepted [Visitor.arrayBulk] offer. [bulkW] says which of
-     * the four is live — [W_NONE] when the elements go through the per-element
+     * the six is live — [W_NONE] when the elements go through the per-element
      * callbacks instead — and it is resolved ONCE per array, so the element loops
      * branch on a hoisted local rather than a type test. Live only between the
      * offer and [Visitor.arrayBulkEnd], so the fill also survives a feed boundary
@@ -166,6 +168,8 @@ public class IStream {
     private var bulkS: ShortArray? = null
     private var bulkI: IntArray? = null
     private var bulkL: LongArray? = null
+    private var bulkF: FloatArray? = null
+    private var bulkD: DoubleArray? = null
     private var bulkW = W_NONE
     private var bulkAt = 0
 
@@ -259,9 +263,6 @@ public class IStream {
      * [SofabError.LIMIT_EXCEEDED] stop (§6.2.1, §6.3) clears here too, as does a
      * [SofabError.ARGUMENT] destination refusal (§6.6.3), and it is likewise the
      * only way to clear either.
-     *
-     * [acc] is construction-sized state and is not reallocated: only its first
-     * [accLen] bytes are ever read, and that counter is zeroed here.
      */
     public fun reset() {
         varintValue = 0
@@ -276,11 +277,14 @@ public class IStream {
         fixlenSubtype = F_FP32
         fixlenTotal = 0
         fixlenRemaining = 0
+        acc = 0
         accLen = 0
         bulkB = null
         bulkS = null
         bulkI = null
         bulkL = null
+        bulkF = null
+        bulkD = null
         bulkW = W_NONE
         bulkAt = 0
         depth = 0
@@ -536,6 +540,24 @@ public class IStream {
                 i = p
                 continue
             }
+            if (wireType == T_FIXLEN && end - p >= 9) {
+                // A float with its one-byte fixlen_word and its payload at hand, the
+                // case fastFixlenScalar also handles: delivered here because the call
+                // costs as much as the field. Any other word goes on below.
+                val word = data[p].toInt()
+                if (word == FP32_WORD) {
+                    visitor.fixlenBegin(fieldId, FixlenType.FP32, 4)
+                    visitor.fp32Bits(fieldId, leGetInt(data, p + 1))
+                    i = p + 5
+                    continue
+                }
+                if (word == FP64_WORD) {
+                    visitor.fixlenBegin(fieldId, FixlenType.FP64, 8)
+                    visitor.fp64(fieldId, Double.fromBits(leGetLong(data, p + 1)))
+                    i = p + 9
+                    continue
+                }
+            }
             i = fastCompound(data, p, end, visitor, wireType)
         }
     }
@@ -586,7 +608,7 @@ public class IStream {
             when (state) {
                 S_VARINT_UNSIGNED -> if (varintShift == 0) return unsignedElements(data, p, end, visitor)
                 S_VARINT_SIGNED -> if (varintShift == 0) return signedElements(data, p, end, visitor)
-                S_FIXLEN_VAL -> if (accLen == 0) return fixlenElements(data, p, end, visitor, fixlenTotal)
+                S_FIXLEN_VAL -> if (accLen == 0) return floatElements(data, p, end, visitor, fixlenTotal)
                 else -> {}
             }
         }
@@ -1001,7 +1023,41 @@ public class IStream {
         // lets a visitor skip a field whose subtype contradicts its schema without
         // judging the count against a bound that does not apply to it.
         arrayBeginFixlen(if (size == 4) ArrayKind.FP32 else ArrayKind.FP64, visitor)
-        return fixlenElements(data, p, end, visitor, size)
+        return floatElements(data, p, end, visitor, size)
+    }
+
+    /** The payload of a float array from [p] on, the way the visitor asked for it. */
+    private fun floatElements(data: ByteArray, p: Int, end: Int, visitor: Visitor, size: Int): Int =
+        if (bulkW == W_NONE) {
+            fixlenElements(data, p, end, visitor, size)
+        } else {
+            bulkFloats(data, p, end, visitor, size)
+        }
+
+    /**
+     * [fixlenElements] into the destination of an accepted [Visitor.arrayBulk] offer:
+     * every whole element at hand is loaded in one go.
+     */
+    private fun bulkFloats(data: ByteArray, p: Int, end: Int, visitor: Visitor, size: Int): Int {
+        val at = bulkAt
+        val left = arrayRemaining
+        val room = (end - p) / size
+        val n = if (left < room) left else room
+        if (size == 4) {
+            loadFloats(data, p, bulkF!!, at, n)
+        } else {
+            loadFloats(data, p, bulkD!!, at, n)
+        }
+        bulkAt = at + n
+        val next = p + n * size
+        if (n < left) {
+            return spillFixlenArray(left - n, size, next)
+        }
+        arrayRemaining = 0
+        inArray = false
+        state = S_IDLE
+        endBulk(visitor, id)
+        return next
     }
 
     /**
@@ -1081,8 +1137,7 @@ public class IStream {
         inArray = true
         if (emitBegin) {
             // emitBegin is false only for a fixlen array, whose kind is not settled
-            // until its fixlen_word: this is the integer-array path, the one the bulk
-            // offer covers.
+            // until its fixlen_word; arrayBeginFixlen makes the offer there.
             visitor.arrayBegin(id, arrayKind, c)
             armBulk(visitor, c)
         }
@@ -1091,12 +1146,32 @@ public class IStream {
 
     /**
      * Announce a fixlen array now that its `fixlen_word` has been read and found
-     * format-valid: settle [arrayKind] to the concrete subtype and fire
-     * [Visitor.arrayBegin] exactly once for the field.
+     * format-valid: settle [arrayKind] to the concrete subtype, fire
+     * [Visitor.arrayBegin] exactly once for the field and put the bulk offer to the
+     * visitor. The answers are judged as in [armBulk]; only a [FloatArray] can take an
+     * fp32 array and only a [DoubleArray] an fp64 one.
      */
     private fun arrayBeginFixlen(kind: ArrayKind, visitor: Visitor) {
         arrayKind = kind
-        visitor.arrayBegin(id, kind, arrayRemaining)
+        val c = arrayRemaining
+        visitor.arrayBegin(id, kind, c)
+        bulkW = W_NONE
+        bulkAt = 0
+        if (c == 0) {
+            return
+        }
+        val dst = visitor.arrayBulk(id, kind, c)
+        if (kind == ArrayKind.FP32) {
+            if (dst is FloatArray) {
+                requireRoom(dst.size, c)
+                bulkF = dst
+                bulkW = W_FP32
+            }
+        } else if (dst is DoubleArray) {
+            requireRoom(dst.size, c)
+            bulkD = dst
+            bulkW = W_FP64
+        }
     }
 
     /**
@@ -1369,6 +1444,8 @@ public class IStream {
         bulkS = null
         bulkI = null
         bulkL = null
+        bulkF = null
+        bulkD = null
         bulkW = W_NONE
         visitor.arrayBulkEnd(fieldId, n)
     }
@@ -1485,20 +1562,21 @@ public class IStream {
      * left over to reject.
      */
     private fun stepFixlenVal(b: Int, visitor: Visitor) {
-        val a = acc
-        a[accLen++] = b.toByte()
+        acc = acc or (b.toLong() shl (accLen * 8))
+        accLen++
         fixlenRemaining--
         if (fixlenRemaining != 0) {
             return
         }
 
-        // The carry buffer is a plain ByteArray, so the same little-endian reads the
-        // one-shot path uses decode it here — one read each instead of a shift/or
-        // chain, and the two paths cannot drift.
-        if (fixlenSubtype == F_FP32) {
-            visitor.fp32Bits(id, leGetInt(a, 0))
+        val bits = acc
+        acc = 0
+        if (bulkW != W_NONE) {
+            storeBulkFloat(bits)
+        } else if (fixlenSubtype == F_FP32) {
+            visitor.fp32Bits(id, bits.toInt())
         } else {
-            visitor.fp64(id, Double.fromBits(leGetLong(a, 0)))
+            visitor.fp64(id, Double.fromBits(bits))
         }
 
         // Next array element (reuse the element size) or back to idle.
@@ -1512,6 +1590,16 @@ public class IStream {
             inArray = false
         }
         state = S_IDLE
+        endBulkIfArrayOver(visitor)
+    }
+
+    /** [storeBulk] for a float array: [bits] is the element's payload. */
+    private fun storeBulkFloat(bits: Long) {
+        if (bulkW == W_FP32) {
+            bulkF!![bulkAt++] = Float.fromBits(bits.toInt())
+        } else {
+            bulkD!![bulkAt++] = Double.fromBits(bits)
+        }
     }
 
     /**

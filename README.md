@@ -81,13 +81,13 @@ The import namespace is the package `org.sofabuffers.sofab` — the family's fix
 | Streaming **out** | `OStream` writes into a small caller-owned `ByteArray` and hands each full buffer to a `FlushSink`, so a message can exceed the buffer — and RAM. `MIN_OUTPUT_BUFFER` is **1**, and any size at or above it produces byte-identical output. |
 | Streaming **in** | `IStream.feed` accepts arbitrarily small chunks; a message may split at any byte boundary, and string / blob payloads arrive in pieces. Malformed bytes throw `SofabException(INVALID_MSG)`; running out of bytes mid-field is **not** an error — `feed` suspends and resumes. What `feed` returns tells a `COMPLETE` message from a truncated `INCOMPLETE` one, and there is no second accessor and no finish/finalize step. A rejection is **terminal** and `reset()` is what clears it. |
 | Chunking costs only what straddles | Whole fields are decoded by a cursor advanced over the buffer; only the one construct that would run past the end of the supplied bytes goes through the resumable byte-at-a-time machine, and the rest of the chunk goes straight back to the bulk path — inside an array as much as between fields. A boundary in a 200-element array costs one element, not the remainder (`StreamingTest` asserts it). |
-| No allocation after construction | State lives in caller-provided arrays plus one small object per direction, whose fixed-size working state — the encoder's `MAX_DEPTH` hold-back run, the decoder's 8-byte scalar landing zone — is sized in the constructor. After that, `write`, `flush` and `feed` allocate nothing at all, and no wire number sizes anything. Scalars stay primitive (`Long` / `Double`) — no boxing on the hot path on JVM and native. |
+| No allocation after construction | State lives in caller-provided arrays plus one small object per direction, whose fixed-size working state — the encoder's `MAX_DEPTH` hold-back run, the decoder's 8-byte carry for a split float — is sized in the constructor. After that, `write`, `flush` and `feed` allocate nothing, except for the views of a float array (see [Memory handling](#memory-handling)), and no wire number sizes anything. Scalars stay primitive (`Long` / `Double`) — no boxing on the hot path on JVM and native. |
 | Sparse sequence framing, still one pass | `writeSequenceBeginLazy` holds a sequence header back until a child is actually written, so a sequence-typed **field** with no content is omitted rather than framed empty — decided in a single forward pass, with no sub-message buffering. `writeSequenceEnd` drops such a sequence; `writeSequenceEndKeep` forces the frame out where it carries information (a wrapper-array **element**, whose presence gives the array its length). Held-back ids are encoder state, not buffer content, so a one-byte output buffer still produces the one-shot bytes, and the run reaches the full `MAX_DEPTH` (255), sized once when the `OStream` is constructed. |
 | Same float bytes on every target | Every finite value, `±0` and `±inf` go out with their exact bits. A NaN has **one encoding**: whatever its sign, kind or payload, every writer puts `0x7FC00000` (`fp32`) or `0x7FF8000000000000` (`fp64`) on the wire, as a scalar and as an array element. The decoder accepts every NaN pattern and delivers a NaN. `Visitor.fp32Bits` and `OStream.writeFp32Bits` carry an `fp32` as its bit pattern for a relay that needs no `Float`; a value consumer overrides `fp32`. |
 | One codec, four runtimes | The whole encoder and decoder are `commonMain`. Only the little-endian word access and the bulk copy of a float array are per-target (`expect`/`actual`), and the same `commonTest` suite runs on JVM, Node and native. |
 | No reflection, no runtime codegen | Plain function calls and one interface with default methods. Fits GraalVM native-image, Kotlin/Native and locked-down runtimes alike. |
 | Reserve-offset | `OStream(buf, offset)` leaves room at the front for a lower-layer protocol header, saving a copy — and a sink can re-arm that room in every flushed unit. |
-| Generated-code friendly | Every `Visitor` member has a default no-op, so a sink overrides only what it needs; unknown fields are skipped by doing nothing. `arrayBulk` lets a consumer hand back a destination array and take a whole integer array without a callback per element. |
+| Generated-code friendly | Every `Visitor` member has a default no-op, so a sink overrides only what it needs; unknown fields are skipped by doing nothing. `arrayBulk` lets a consumer hand back a destination array and take a whole integer or float array without a callback per element. |
 
 ## Usage
 
@@ -341,7 +341,7 @@ direction.
   not a chunk boundary. There is **no library-owned accumulator for
   chunk-straddling fields**: a `string` / `blob` split across feeds arrives in
   pieces and is joined in storage the consumer owns, and the only working state the
-  codec keeps — the decoder's 8-byte scalar landing zone, the encoder's
+  codec keeps — the decoder's 8-byte carry for a split float, the encoder's
   `MAX_DEPTH`-sized hold-back run — is sized from constants of the format when the
   `IStream` / `OStream` is constructed and never afterwards. Reuse via `reset()`
   keeps that state; a codec built per message pays for it once, in its constructor.
@@ -358,7 +358,22 @@ direction.
 | input chunk | caller | caller | the `feed` call |
 | string / blob window | caller | caller | the `string` / `blob` callback |
 
-The hot path allocates nothing on either side. That is measured, not only
+On the JVM a long float array costs two buffer views (a `ByteBuffer` and the
+`FloatBuffer` or `DoubleBuffer` over it, about 110 bytes together), because only they
+copy between a `byte[]` and a `float[]` or `double[]` in one go:
+
+| Where | From |
+|---|---|
+| `OStream.writeArrayFp32` | 256 elements |
+| `IStream`, `fp32` or `fp64` array taken through `Visitor.arrayBulk` | 64 elements per chunk |
+
+The views hold no message bytes and cost the same for every length. The JIT often
+removes them altogether.
+
+Kotlin/JS likewise makes one or two small typed-array views for every float array taken
+through `Visitor.arrayBulk`, and one for every float array it writes.
+
+Apart from that, the hot path allocates nothing on either side. That is measured, not only
 stated: `AllocationTest` (JVM) counts thread allocation across a complete encode
 and a complete decode and holds the count at zero after construction. It runs in a
 JVM of its own — the `jvmAllocationTest` task, which `check` depends on — because
