@@ -52,7 +52,7 @@ class FuzzRoundTripTest {
             }
             3 -> {
                 val bits = rnd.nextInt()
-                os.writeFp32Bits(id, bits)
+                os.writeFp32(id, Float.fromBits(bits))
                 ev.add("f32:$id:${wireBits(bits)}")
             }
             4 -> {
@@ -84,7 +84,7 @@ class FuzzRoundTripTest {
             }
             9 -> {
                 val a = IntArray(rnd.nextInt(0, 8)) { rnd.nextInt() }
-                os.writeArrayFp32Bits(id, a)
+                os.writeArrayFp32(id, FloatArray(a.size) { Float.fromBits(a[it]) })
                 ev.add("arr:$id:FP32:${a.size}")
                 for (v in a) ev.add("f32:$id:${wireBits(v)}")
             }

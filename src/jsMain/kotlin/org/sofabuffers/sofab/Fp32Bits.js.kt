@@ -1,5 +1,5 @@
 /*
- * SofaBuffers Kotlin/JS — the raw-bits view of an fp32 array.
+ * SofaBuffers Kotlin/JS — the bits of an fp32 array.
  *
  * SPDX-License-Identifier: MIT
  */
@@ -17,6 +17,3 @@ internal actual fun fp32BitsView(a: FloatArray): IntArray? {
     val f = a.unsafeCast<Float32Array>()
     return Int32Array(f.buffer, f.byteOffset, f.length).unsafeCast<IntArray>()
 }
-
-/** Never: the second pass is not vectorized here. */
-internal actual const val NAN_SEARCH_MIN: Int = Int.MAX_VALUE

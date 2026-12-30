@@ -83,7 +83,7 @@ The import namespace is the package `org.sofabuffers.sofab` — the family's fix
 | Chunking costs only what straddles | Whole fields are decoded by a cursor advanced over the buffer; only the one construct that would run past the end of the supplied bytes goes through the resumable byte-at-a-time machine, and the rest of the chunk goes straight back to the bulk path — inside an array as much as between fields. A boundary in a 200-element array costs one element, not the remainder (`StreamingTest` asserts it). |
 | No allocation after construction | State lives in caller-provided arrays plus one small object per direction, whose fixed-size working state — the encoder's `MAX_DEPTH` hold-back run, the decoder's 8-byte carry for a split float — is sized in the constructor. After that, `write`, `flush` and `feed` allocate nothing, except for the views of a float array (see [Memory handling](#memory-handling)), and no wire number sizes anything. Scalars stay primitive (`Long` / `Double`) — no boxing on the hot path on JVM and native. |
 | Sparse sequence framing, still one pass | `writeSequenceBeginLazy` holds a sequence header back until a child is actually written, so a sequence-typed **field** with no content is omitted rather than framed empty — decided in a single forward pass, with no sub-message buffering. `writeSequenceEnd` drops such a sequence; `writeSequenceEndKeep` forces the frame out where it carries information (a wrapper-array **element**, whose presence gives the array its length). Held-back ids are encoder state, not buffer content, so a one-byte output buffer still produces the one-shot bytes, and the run reaches the full `MAX_DEPTH` (255), sized once when the `OStream` is constructed. |
-| Same float bytes on every target | Every finite value, `±0` and `±inf` go out with their exact bits. A NaN has **one encoding**: whatever its sign, kind or payload, every writer puts `0x7FC00000` (`fp32`) or `0x7FF8000000000000` (`fp64`) on the wire, as a scalar and as an array element. The decoder accepts every NaN pattern and delivers a NaN. `Visitor.fp32Bits` and `OStream.writeFp32Bits` carry an `fp32` as its bit pattern for a relay that needs no `Float`; a value consumer overrides `fp32`. |
+| Same float bytes on every target | Every finite value, `±0` and `±inf` go out with their exact bits. A NaN has **one encoding**: whatever its sign, kind or payload, every writer puts `0x7FC00000` (`fp32`) or `0x7FF8000000000000` (`fp64`) on the wire, as a scalar and as an array element. The decoder accepts every NaN pattern and delivers a NaN. |
 | One codec, four runtimes | The whole encoder and decoder are `commonMain`. Only the little-endian word access and the bulk copy of a float array are per-target (`expect`/`actual`), and the same `commonTest` suite runs on JVM, Node and native. |
 | No reflection, no runtime codegen | Plain function calls and one interface with default methods. Fits GraalVM native-image, Kotlin/Native and locked-down runtimes alike. |
 | Reserve-offset | `OStream(buf, offset)` leaves room at the front for a lower-layer protocol header, saving a copy — and a sink can re-arm that room in every flushed unit. |
@@ -149,7 +149,7 @@ class My : Visitor {
     var b = 0L
     override fun unsigned(id: Int, value: Long) { if (id == 1) a = value }
     override fun signed(id: Int, value: Long) { if (id == 2) b = value }
-    // fp32Bits/fp32, fp64, string, blob, arrayBegin, sequenceBegin, ... as needed
+    // fp32, fp64, string, blob, arrayBegin, sequenceBegin, ... as needed
 }
 
 val sink = My()
@@ -190,9 +190,9 @@ no view into it, so the array above may be refilled the moment `feed` returns.
 ### OStream
 
 `OStream(buffer, offset = 0, sink = null)` is the whole encoder surface:
-`writeUnsigned` / `writeSigned` / `writeBoolean`, `writeFp32` / `writeFp32Bits` /
-`writeFp64`, `writeString` / `writeBlob` / `writeFixlen`, `writeArrayUnsigned` /
-`writeArraySigned` / `writeArrayFp32` / `writeArrayFp32Bits` / `writeArrayFp64`
+`writeUnsigned` / `writeSigned` / `writeBoolean`, `writeFp32` / `writeFp64`,
+`writeString` / `writeBlob` / `writeFixlen`, `writeArrayUnsigned` /
+`writeArraySigned` / `writeArrayFp32` / `writeArrayFp64`
 (one overload per element width, so a `ShortArray` costs no widening pass), the
 sequence trio, plus `flush()`, `bufferSet(buffer, offset)`, `reset(buffer)` and
 `bytesUsed`. Every array writer takes the natural Kotlin primitive array.

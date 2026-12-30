@@ -638,8 +638,8 @@ class VectorConformanceTest {
             if (keep(id)) out.signed(id, value)
         }
 
-        override fun fp32Bits(id: Int, bits: Int) {
-            if (keep(id)) out.fp32Bits(id, bits)
+        override fun fp32(id: Int, value: Float) {
+            if (keep(id)) out.fp32(id, value)
         }
 
         override fun fp64(id: Int, value: Double) {

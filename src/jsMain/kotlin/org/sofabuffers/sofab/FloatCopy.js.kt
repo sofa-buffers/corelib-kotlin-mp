@@ -11,7 +11,7 @@ import org.khronos.webgl.Float64Array
 import org.khronos.webgl.Int8Array
 import org.khronos.webgl.Uint16Array
 
-/** Reached by nothing on this target, where a [FloatArray] has a raw-bits view. */
+/** Reached by nothing on this target, where a [FloatArray] has a view of its bits ([fp32BitsView]). */
 internal actual fun copyFloats(data: FloatArray, b: ByteArray, p: Int) = copyFloatsTested(data, 0, b, p)
 
 /**

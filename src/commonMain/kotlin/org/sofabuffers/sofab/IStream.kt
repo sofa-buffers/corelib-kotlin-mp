@@ -547,7 +547,7 @@ public class IStream {
                 val word = data[p].toInt()
                 if (word == FP32_WORD) {
                     visitor.fixlenBegin(fieldId, FixlenType.FP32, 4)
-                    visitor.fp32Bits(fieldId, leGetInt(data, p + 1))
+                    visitor.fp32(fieldId, Float.fromBits(leGetInt(data, p + 1)))
                     i = p + 5
                     continue
                 }
@@ -749,7 +749,7 @@ public class IStream {
                     armFixlenVal(F_FP32, 4)
                     return p
                 }
-                visitor.fp32Bits(id, leGetInt(data, p))
+                visitor.fp32(id, Float.fromBits(leGetInt(data, p)))
                 return p + 4
             }
             F_FP64 -> {
@@ -1076,7 +1076,7 @@ public class IStream {
                 if (end - p < 4) {
                     return spillFixlenArray(remaining, 4, p)
                 }
-                visitor.fp32Bits(fieldId, leGetInt(data, p))
+                visitor.fp32(fieldId, Float.fromBits(leGetInt(data, p)))
                 p += 4
                 remaining--
             }
@@ -1574,7 +1574,7 @@ public class IStream {
         if (bulkW != W_NONE) {
             storeBulkFloat(bits)
         } else if (fixlenSubtype == F_FP32) {
-            visitor.fp32Bits(id, bits.toInt())
+            visitor.fp32(id, Float.fromBits(bits.toInt()))
         } else {
             visitor.fp64(id, Double.fromBits(bits))
         }

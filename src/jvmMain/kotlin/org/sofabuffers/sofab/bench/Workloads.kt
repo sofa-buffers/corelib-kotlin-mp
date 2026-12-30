@@ -91,8 +91,8 @@ internal object Workloads {
             acc += value xor id.toLong()
         }
 
-        override fun fp32Bits(id: Int, bits: Int) {
-            acc += bits.toLong()
+        override fun fp32(id: Int, value: Float) {
+            acc += value.toRawBits().toLong()
         }
 
         override fun fp64(id: Int, value: Double) {
