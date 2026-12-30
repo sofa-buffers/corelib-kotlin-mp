@@ -70,8 +70,8 @@ class AllocationTest {
             acc += value
         }
 
-        override fun fp32Bits(id: Int, bits: Int) {
-            acc += bits.toLong()
+        override fun fp32(id: Int, value: Float) {
+            acc += value.toRawBits().toLong()
         }
 
         override fun fp64(id: Int, value: Double) {
@@ -279,7 +279,6 @@ class AllocationTest {
         os.writeArrayFp64(9, FP64S)
         os.writeBlob(10, BLOB)
         os.writeArrayFp32(11, FP32S)
-        os.writeArrayFp32Bits(12, FP32_BITS)
         os.writeFixlen(13, BLOB, 0, 4, FixlenType.FP32)
         var d = 0
         while (d < Sofab.MAX_DEPTH - 1) {
@@ -328,7 +327,6 @@ class AllocationTest {
         // Long enough for the float array writers to work in blocks, with a NaN in one.
         private val FP64S = DoubleArray(75) { if (it == 3) Double.NaN else it + 0.5 }
         private val FP32S = FloatArray(FP64S.size) { FP64S[it].toFloat() }
-        private val FP32_BITS = IntArray(FP32S.size) { FP32S[it].toRawBits() }
         private val BLOB = ByteArray(37) { it.toByte() }
 
         /**

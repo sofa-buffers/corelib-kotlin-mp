@@ -275,7 +275,7 @@ class DecoderTest {
             override fun arrayBegin(id: Int, kind: ArrayKind, count: Int) {
                 seen.add("begin:$kind:$count")
             }
-            override fun fp32Bits(id: Int, bits: Int) {
+            override fun fp32(id: Int, value: Float) {
                 seen.add("elem")
             }
         }

@@ -150,7 +150,7 @@ public enum class ArrayKind {
     /** Signed-integer elements, delivered through [Visitor.signed]. */
     SIGNED,
 
-    /** IEEE-754 32-bit float elements, delivered through [Visitor.fp32Bits]. */
+    /** IEEE-754 32-bit float elements, delivered through [Visitor.fp32]. */
     FP32,
 
     /** IEEE-754 64-bit double elements, delivered through [Visitor.fp64]. */

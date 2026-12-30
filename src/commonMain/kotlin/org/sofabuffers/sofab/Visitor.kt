@@ -49,34 +49,10 @@ public interface Visitor {
     public fun signed(id: Int, value: Long) {}
 
     /**
-     * A 32-bit float field, or an `fp32` array element, as its **raw wire bits**
-     * — the little-endian payload read back as an [Int].
+     * A 32-bit float field, or an `fp32` array element.
      *
-     * This is the callback the decoder actually invokes for every `fp32`
-     * position, and its default implementation widens the bits into a [Float] and
-     * calls [fp32]. A consumer that only passes the field on — a transcoder, a
-     * relay — may override **this** method and hand the bits to
-     * [OStream.writeFp32Bits]; a consumer that wants the value overrides [fp32] and
-     * pays one forwarding call the JIT removes.
-     *
-     * The decoder accepts every NaN pattern and delivers it here as it was
-     * received. An encoder writes each of them as the one canonical NaN
-     * (CORELIB_PLAN §4.6), so a decode and re-encode normalizes a foreign NaN and
-     * keeps every other value bit for bit, whichever of the two hooks it uses.
-     *
-     * @param id field id
-     * @param bits the IEEE-754 binary32 bit pattern, exactly as it was on the wire
-     */
-    public fun fp32Bits(id: Int, bits: Int) {
-        fp32(id, Float.fromBits(bits))
-    }
-
-    /**
-     * A 32-bit float field, or an `fp32` array element, as a value.
-     *
-     * Reached through the default implementation of [fp32Bits]. Every value but a
-     * NaN has its exact bits; a NaN arrives as a NaN, with whichever pattern the
-     * target gives it.
+     * Every value but a NaN has its exact bits; a NaN arrives as a NaN, with
+     * whichever pattern the target gives it.
      *
      * @param id field id
      * @param value the value
@@ -99,7 +75,7 @@ public interface Visitor {
      * `fixlen_word` has been read and validated as a format matter, and before any
      * payload byte is delivered. Called exactly once per fixlen field, `total == 0`
      * included; the payload then follows through [string] / [blob] (in chunks) or
-     * [fp32Bits] / [fp64] (whole).
+     * [fp32] / [fp64] (whole).
      *
      * **Why the decoder announces it here.** CORELIB_PLAN §5.2 makes `INVALID`
      * dominate `INCOMPLETE`: once the bytes seen so far are already malformed,
@@ -198,7 +174,7 @@ public interface Visitor {
      * per-element callback at all, then calls [arrayBulkEnd]. A NaN arrives in a
      * float array as a NaN, with whichever pattern the target gives it. Return
      * `null`, the default, or anything of another type, and the offer is declined:
-     * the elements arrive through [unsigned] / [signed] / [fp32Bits] / [fp64] as
+     * the elements arrive through [unsigned] / [signed] / [fp32] / [fp64] as
      * before.
      *
      * **A destination of the right type but fewer than `count` elements is

@@ -108,8 +108,8 @@ class SkipTest {
             if (keep(id)) out.signed(id, value)
         }
 
-        override fun fp32Bits(id: Int, bits: Int) {
-            if (keep(id)) out.fp32Bits(id, bits)
+        override fun fp32(id: Int, value: Float) {
+            if (keep(id)) out.fp32(id, value)
         }
 
         override fun fp64(id: Int, value: Double) {
@@ -207,7 +207,7 @@ internal class ReEncoder(private val os: OStream) : Visitor {
     private var arrayId = -1
     private var arrayKind = ArrayKind.UNSIGNED
     private val ints = ArrayList<Long>()
-    private val f32 = ArrayList<Int>()
+    private val f32 = ArrayList<Float>()
     private val f64 = ArrayList<Double>()
     private var arrayCount = 0
     private var pending: ByteArray? = null
@@ -224,8 +224,8 @@ internal class ReEncoder(private val os: OStream) : Visitor {
         finishArrayIfDone()
     }
 
-    override fun fp32Bits(id: Int, bits: Int) {
-        if (id == arrayId) f32.add(bits) else os.writeFp32Bits(id, bits)
+    override fun fp32(id: Int, value: Float) {
+        if (id == arrayId) f32.add(value) else os.writeFp32(id, value)
         finishArrayIfDone()
     }
 
@@ -288,7 +288,7 @@ internal class ReEncoder(private val os: OStream) : Visitor {
         when (arrayKind) {
             ArrayKind.UNSIGNED -> os.writeArrayUnsigned(arrayId, ints.toLongArray())
             ArrayKind.SIGNED -> os.writeArraySigned(arrayId, ints.toLongArray())
-            ArrayKind.FP32 -> os.writeArrayFp32Bits(arrayId, f32.toIntArray())
+            ArrayKind.FP32 -> os.writeArrayFp32(arrayId, f32.toFloatArray())
             ArrayKind.FP64 -> os.writeArrayFp64(arrayId, f64.toDoubleArray())
         }
         arrayId = -1

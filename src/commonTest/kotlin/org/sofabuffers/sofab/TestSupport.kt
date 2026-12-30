@@ -85,8 +85,9 @@ internal class RecordingVisitor : Visitor {
         events.add("s:$id:$value")
     }
 
-    override fun fp32Bits(id: Int, bits: Int) {
-        events.add("f32:$id:$bits")
+    override fun fp32(id: Int, value: Float) {
+        // Which NaN a decoded one is has no meaning, and on Kotlin/JS the engine picks it.
+        events.add("f32:$id:${if (value.isNaN()) 0x7FC0_0000 else value.toRawBits()}")
     }
 
     override fun fp64(id: Int, value: Double) {

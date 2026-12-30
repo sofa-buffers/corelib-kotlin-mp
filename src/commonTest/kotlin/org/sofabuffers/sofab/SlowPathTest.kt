@@ -43,7 +43,6 @@ class SlowPathTest {
         bothPaths("i64 array") { it.writeArraySigned(8, longArrayOf(0, 1, -1, Long.MIN_VALUE)) }
         bothPaths("fp32 array") { it.writeArrayFp32(9, floatArrayOf(1f, -2f, 3.5f)) }
         bothPaths("fp64 array") { it.writeArrayFp64(10, doubleArrayOf(1.0, -2.0, 3.5)) }
-        bothPaths("fp32 bits array") { it.writeArrayFp32Bits(11, intArrayOf(0, -1, 0x7F80_0001.toInt())) }
     }
 
     @Test

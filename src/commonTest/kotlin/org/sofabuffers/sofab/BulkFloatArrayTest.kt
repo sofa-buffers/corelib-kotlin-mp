@@ -190,7 +190,7 @@ class BulkFloatArrayTest {
     private fun declined(wire: ByteArray, dst: Any?): List<Any> {
         val one = PerElement()
         val v = object : Visitor by one {
-            override fun fp32Bits(id: Int, bits: Int) = one.fp32Bits(id, bits)
+            override fun fp32(id: Int, value: Float) = one.fp32(id, value)
             override fun arrayBulk(id: Int, kind: ArrayKind, count: Int): Any? = dst
             override fun arrayBulkEnd(id: Int, n: Int) = throw AssertionError("nothing was taken in bulk")
         }

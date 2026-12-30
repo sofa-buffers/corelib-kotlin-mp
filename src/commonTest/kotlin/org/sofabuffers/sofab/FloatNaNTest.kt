@@ -110,8 +110,8 @@ class FloatNaNTest {
     /** A [FloatArray] holding [bits] as they are, where the target can do that. */
     private fun floats(bits: IntArray): FloatArray {
         val a = FloatArray(bits.size)
-        val view = Seq.fp32BitsView(a)
-        for (i in bits.indices) Seq.putFp32Bits(a, view, i, bits[i])
+        val view = fp32BitsView(a)
+        for (i in bits.indices) if (view != null) view[i] = bits[i] else a[i] = Float.fromBits(bits[i])
         return a
     }
 
@@ -130,9 +130,6 @@ class FloatNaNTest {
             for ((id, header) in listOf(1 to "0a", 1000 to "c23e")) {
                 val expected = header + "20" + payload
                 assertWrites(expected, "$what value") { it.writeFp32(id, value) }
-                assertWrites(expected, "$what bits") { it.writeFp32Bits(id, bits) }
-                assertWrites(expected, "$what value, no kept bits") { it.writeFp32(id, value, null) }
-                assertWrites(expected, "$what value, kept bits") { it.writeFp32(id, value, bits) }
                 assertWrites(expected, "$what fixlen") {
                     it.writeFixlen(id, le32(bits), 0, 4, FixlenType.FP32)
                 }
@@ -169,7 +166,6 @@ class FloatNaNTest {
                     bits.withIndex().joinToString("") { (i, b) -> if (i == at) canonical32 else hex(le32(b)) }
                 val what = "n=$n at=$at"
                 assertWrites(expected, what) { it.writeArrayFp32(1, floats(bits)) }
-                assertWrites(expected, "$what bits") { it.writeArrayFp32Bits(1, bits) }
             }
         }
     }
@@ -225,7 +221,6 @@ class FloatNaNTest {
                         f64.joinToString("") { if (it in nan64) canonical64 else hex(le64(it)) }
                     val what = "n=$n, $dense from $start"
                     assertWrites(expected32, "fp32, $what") { it.writeArrayFp32(1, floats(f32)) }
-                    assertWrites(expected32, "fp32 bits, $what") { it.writeArrayFp32Bits(1, f32) }
                     assertWrites(expected64, "fp64, $what") { it.writeArrayFp64(1, doubles(f64)) }
                 }
             }
@@ -235,7 +230,6 @@ class FloatNaNTest {
     @Test
     fun arraysOfNothingButNaNsAreCanonicalThroughout() {
         assertWrites("0d0820" + canonical32.repeat(8), "fp32") { it.writeArrayFp32(1, floats(nan32)) }
-        assertWrites("0d0820" + canonical32.repeat(8), "fp32 bits") { it.writeArrayFp32Bits(1, nan32) }
         assertWrites("0d0a41" + canonical64.repeat(10), "fp64") { it.writeArrayFp64(1, doubles(nan64)) }
     }
 
@@ -274,22 +268,15 @@ class FloatNaNTest {
 
     // --- decode --------------------------------------------------------------
 
-    /** Collects what the decoder delivers, through the raw or the value hook. */
-    private class RawHook : Visitor {
-        val f32 = ArrayList<Int>()
+    /** Collects what the decoder delivers. */
+    private class Values : Visitor {
+        val f32 = ArrayList<Float>()
         val f64 = ArrayList<Double>()
-        override fun fp32Bits(id: Int, bits: Int) {
-            f32.add(bits)
+        override fun fp32(id: Int, value: Float) {
+            f32.add(value)
         }
         override fun fp64(id: Int, value: Double) {
             f64.add(value)
-        }
-    }
-
-    private class ValueHook : Visitor {
-        val f32 = ArrayList<Float>()
-        override fun fp32(id: Int, value: Float) {
-            f32.add(value)
         }
     }
 
@@ -313,23 +300,15 @@ class FloatNaNTest {
         // Scalars, from hand-built bytes: header, fixlen_word, payload.
         for ((i, bits) in all.withIndex()) {
             val wire = unhex("0a20") + le32(bits)
-            for (seen in listOf(feedWhole(wire, RawHook()), feedByteAtATime(wire, RawHook()))) {
-                assertEquals(listOf(bits), seen.f32, "raw hook")
-                assertEquals("0a20" + canonical[i], hex(encode { it.writeFp32Bits(1, seen.f32[0]) }))
-            }
-            for (seen in listOf(feedWhole(wire, ValueHook()), feedByteAtATime(wire, ValueHook()))) {
-                assertEquals(bits in nan32, seen.f32.single().isNaN(), "value hook")
+            for (seen in listOf(feedWhole(wire, Values()), feedByteAtATime(wire, Values()))) {
+                assertEquals(bits in nan32, seen.f32.single().isNaN())
                 assertEquals("0a20" + canonical[i], hex(encode { it.writeFp32(1, seen.f32[0]) }))
             }
         }
         // All of them in one array.
         val wire = unhex("0d1120") + le32s(all)
         val expected = "0d1120" + canonical.joinToString("")
-        for (seen in listOf(feedWhole(wire, RawHook()), feedByteAtATime(wire, RawHook()))) {
-            assertEquals(all.toList(), seen.f32)
-            assertEquals(expected, hex(encode { it.writeArrayFp32Bits(1, seen.f32.toIntArray()) }))
-        }
-        for (seen in listOf(feedWhole(wire, ValueHook()), feedByteAtATime(wire, ValueHook()))) {
+        for (seen in listOf(feedWhole(wire, Values()), feedByteAtATime(wire, Values()))) {
             assertEquals(all.map { it in nan32 }, seen.f32.map { it.isNaN() })
             assertEquals(expected, hex(encode { it.writeArrayFp32(1, seen.f32.toFloatArray()) }))
         }
@@ -341,74 +320,24 @@ class FloatNaNTest {
         val canonical = all.map { if (it in nan64) canonical64 else hex(le64(it)) }
         for ((i, bits) in all.withIndex()) {
             val wire = unhex("0a41") + le64(bits)
-            for (seen in listOf(feedWhole(wire, RawHook()), feedByteAtATime(wire, RawHook()))) {
+            for (seen in listOf(feedWhole(wire, Values()), feedByteAtATime(wire, Values()))) {
                 assertEquals(bits in nan64, seen.f64.single().isNaN())
                 assertEquals("0a41" + canonical[i], hex(encode { it.writeFp64(1, seen.f64[0]) }))
             }
         }
         val wire = unhex("0d1341") + all.fold(ByteArray(0)) { acc, b -> acc + le64(b) }
         val expected = "0d1341" + canonical.joinToString("")
-        for (seen in listOf(feedWhole(wire, RawHook()), feedByteAtATime(wire, RawHook()))) {
+        for (seen in listOf(feedWhole(wire, Values()), feedByteAtATime(wire, Values()))) {
             assertEquals(all.map { it in nan64 }, seen.f64.map { it.isNaN() })
             assertEquals(expected, hex(encode { it.writeArrayFp64(1, seen.f64.toDoubleArray()) }))
         }
     }
 
     @Test
-    fun theValueHookSeesTheSameFiniteValues() {
-        // A consumer that overrides only fp32(value) is served through the default
-        // fp32Bits implementation — one forwarding call, same value.
+    fun finiteValuesDecodeWithTheirExactBits() {
         val values = floatArrayOf(0f, -0f, 1.5f, -3.25e30f, Float.MIN_VALUE)
         val wire = encode(256) { it.writeArrayFp32(3, values) }
-        assertEquals(values.map { it.toRawBits() }, feedWhole(wire, ValueHook()).f32.map { it.toRawBits() })
-    }
-
-    // --- the shapes generated code uses --------------------------------------
-
-    /**
-     * An fp32 ARRAY field: the elements land in a [FloatArray] through
-     * [Seq.putFp32Bits] (with the view taken once, at the array's start) and go back
-     * out through [OStream.writeArrayFp32].
-     */
-    @Test
-    fun aFloatArrayFilledThroughTheViewReEncodesCanonically() {
-        val all = nan32 + exact32
-        val wire = unhex("0d1120") + le32s(all)
-        val floats = FloatArray(all.size)
-        val view = Seq.fp32BitsView(floats)
-        var i = 0
-        IStream().feed(wire, object : Visitor {
-            override fun fp32Bits(id: Int, bits: Int) {
-                Seq.putFp32Bits(floats, view, i++, bits)
-            }
-        })
-        assertEquals(all.size, i)
-        val tail = exact32.joinToString("") { hex(le32(it)) }
-        assertEquals("0d1120" + canonical32.repeat(8) + tail, hex(encode { it.writeArrayFp32(1, floats) }))
-        // The view, where there is one, is the storage: what it holds is what
-        // the array holds, so an element assigned by value is seen through it.
-        floats[0] = 1.5f
-        assertEquals(
-            "0d1120" + "0000c03f" + canonical32.repeat(7) + tail,
-            hex(encode { it.writeArrayFp32(1, floats) }),
-        )
-    }
-
-    /**
-     * An fp32 SCALAR field: the value, plus the decoded bits kept beside it, and
-     * [OStream.writeFp32] with both. The kept bits never change what is written.
-     */
-    @Test
-    fun aScalarKeptBesideItsBitsReEncodesCanonically() {
-        for (bits in nan32 + exact32) {
-            val value = Float.fromBits(bits)
-            val raw = Seq.fp32NaNBits(bits)
-            assertEquals(if (bits in nan32) bits else null, raw, "fp32NaNBits, ${bits.toString(16)}")
-            assertContentEquals(encode { it.writeFp32(1, value) }, encode { it.writeFp32(1, value, raw) })
-            // A value assigned over the decoded one wins; the kept bits are ignored.
-            assertEquals("0a200000c03f", hex(encode { it.writeFp32(1, 1.5f, raw) }))
-            assertEquals("0a20$canonical32", hex(encode { it.writeFp32(1, Float.NaN, raw) }))
-        }
+        assertEquals(values.map { it.toRawBits() }, feedWhole(wire, Values()).f32.map { it.toRawBits() })
     }
 
     private fun le32s(bits: IntArray): ByteArray = bits.fold(ByteArray(0)) { acc, b -> acc + le32(b) }

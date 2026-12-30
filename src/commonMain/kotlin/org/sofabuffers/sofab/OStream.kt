@@ -528,36 +528,7 @@ public class OStream(
      * @param value value
      */
     public fun writeFp32(id: Int, value: Float) {
-        writeFp32Bits(id, value.toRawBits())
-    }
-
-    /**
-     * Write a 32-bit float field whose decoded wire bits were kept beside it.
-     *
-     * A NaN has one encoding on the wire (CORELIB_PLAN §4.6), so the kept bits make
-     * no difference: this writes exactly what `writeFp32(id, value)` writes.
-     *
-     * @param id field id
-     * @param value the value
-     * @param rawBits the bits the value was decoded from, or `null`; not used
-     */
-    @Suppress("UNUSED_PARAMETER")
-    public fun writeFp32(id: Int, value: Float, rawBits: Int?) {
-        writeFp32Bits(id, value.toRawBits())
-    }
-
-    /**
-     * Write a 32-bit float field from its IEEE-754 binary32 bit pattern,
-     * little-endian on the wire.
-     *
-     * The counterpart of [Visitor.fp32Bits]. A NaN pattern is written as
-     * `0x7FC00000`, like [writeFp32] does; every other pattern goes out unchanged.
-     *
-     * @param id field id
-     * @param bits IEEE-754 binary32 bit pattern
-     */
-    public fun writeFp32Bits(id: Int, bits: Int) {
-        val wire = canonicalFp32(bits)
+        val wire = canonicalBits(value)
         beginField(id)
         val p = pos
         // Header (<=5) + the constant one-byte fixlen_word + four payload bytes.
@@ -1025,19 +996,19 @@ public class OStream(
      * @param data elements
      */
     public fun writeArrayFp32(id: Int, data: FloatArray) {
-        // Where a float element is a double (Kotlin/JS), turning one into its bits is
-        // a conversion of its own: the patterns go out through the raw-bits view.
-        val view = fp32BitsView(data)
-        if (view != null) {
-            writeArrayFp32Bits(id, view)
-            return
-        }
         writeArrayHeader(id, T_FIXLENARRAY, data.size)
         // §4.8: a fixlen array always carries its fixlen_word (the shared element
         // subtype/width), even when empty, so an empty fp32 array is
         // distinguishable on the wire from an empty fp64 array. The payload loop
         // simply runs zero times when the array is empty.
         writeVarint((4L shl 3) or F_FP32.toLong())
+        // Where a float element is a double (Kotlin/JS), turning one into its bits is
+        // a conversion of its own: the patterns go out through a view of the bits.
+        val view = fp32BitsView(data)
+        if (view != null) {
+            putFp32Patterns(view)
+            return
+        }
         if (end.toLong() - pos >= data.size.toLong() * 4) {
             // The whole payload fits: no element can overflow, so it goes out in one
             // piece, with no per-element room check or flush test.
@@ -1050,32 +1021,14 @@ public class OStream(
         }
     }
 
-    /**
-     * Write an array of 32-bit floats from their IEEE-754 binary32 bit patterns. A
-     * NaN pattern is written as `0x7FC00000`, every other one unchanged (see
-     * [writeFp32Bits]).
-     *
-     * @param id field id
-     * @param bits one IEEE-754 binary32 bit pattern per element
-     */
-    public fun writeArrayFp32Bits(id: Int, bits: IntArray) {
-        writeArrayHeader(id, T_FIXLENARRAY, bits.size)
-        writeVarint((4L shl 3) or F_FP32.toLong())
+    /** The payload of [writeArrayFp32] from the elements' bit patterns, every NaN canonical. */
+    private fun putFp32Patterns(bits: IntArray) {
         var p = pos
         if (end.toLong() - p >= bits.size.toLong() * 4) {
-            // Test each element, or, where a target makes that worthwhile, search a long
-            // array first and test only when it holds a NaN; see NAN_SEARCH_MIN.
             val b = buffer
-            if (bits.size < NAN_SEARCH_MIN || holdsNaN(bits)) {
-                for (v in bits) {
-                    leSetInt(b, p, canonicalFp32(v))
-                    p += 4
-                }
-            } else {
-                for (v in bits) {
-                    leSetInt(b, p, v)
-                    p += 4
-                }
+            for (v in bits) {
+                leSetInt(b, p, canonicalFp32(v))
+                p += 4
             }
             pos = p
             return
@@ -1264,18 +1217,6 @@ public class OStream(
          * the exact crossover is not sharp, and this sits comfortably past it.
          */
         const val ASCII_BULK_MIN = 16
-
-        /**
-         * Whether [bits] holds an fp32 NaN pattern: whether the largest magnitude is
-         * above infinity's. No early exit, which is what lets the JVM vectorize it.
-         */
-        fun holdsNaN(bits: IntArray): Boolean {
-            var top = 0
-            for (v in bits) {
-                top = maxOf(top, v and 0x7FFF_FFFF)
-            }
-            return top > 0x7F80_0000
-        }
 
         /**
          * Validate a buffer where it is handed over — at construction and at every
