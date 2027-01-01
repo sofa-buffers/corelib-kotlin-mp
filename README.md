@@ -28,10 +28,10 @@ message that calls the primitives here. The wire format is specified in the [Sof
 
 | Target | Tests |
 |---|---|
-| `jvm` (JVM 17+) | `jvmTest` |
-| `js` (Node and browser) | `jsNodeTest`; not tested in a browser |
+| `jvm` (JVM 17+) | `jvmTest`; also on a big-endian machine (s390x, emulated) |
+| `js` (Node and browser) | `jsNodeTest`; `jsBrowserTest` in headless Chrome |
 | `linuxX64` | `linuxX64Test` |
-| `linuxArm64` | not tested in CI |
+| `linuxArm64` | the same tests, on an ARM machine |
 
 Apple and Windows targets are not built. The sources have no platform dependency; add the
 target in `build.gradle.kts`.
@@ -290,6 +290,7 @@ Values the encoder does not write as they are:
 ./gradlew jvmTest              # JVM only
 ./gradlew jvmAllocationTest    # the allocation measurement, in its own JVM
 ./gradlew allTests             # the tests of every target, one report
+./gradlew kotlinUpgradeYarnLock jsBrowserTest -Psofab.browser   # in Chrome; do not commit the lock file
 ./gradlew koverHtmlReport koverVerify   # coverage report, fails below 90 %
 ```
 

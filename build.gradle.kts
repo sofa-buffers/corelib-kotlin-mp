@@ -48,10 +48,13 @@ kotlin {
     js(IR) {
         nodejs()
         browser {
-            // The library is browser-consumable, but its tests need no DOM and the
-            // suite already runs on Node — so CI is not made to depend on a headless
-            // browser being installed.
-            testTask { enabled = false }
+            // Needs Chrome, and npm packages that are not in kotlin-js-store/yarn.lock:
+            // ./gradlew kotlinUpgradeYarnLock jsBrowserTest -Psofab.browser
+            val inBrowser = project.hasProperty("sofab.browser")
+            testTask {
+                enabled = inBrowser
+                if (inBrowser) useKarma { useChromeHeadless() }
+            }
         }
     }
 
@@ -147,6 +150,17 @@ tasks.register("benchClasspath") {
     description = "Write the benchmark runtime classpath for bench/run_callgrind.sh."
     val cp = benchRuntime
     val out = layout.buildDirectory.file("bench-classpath.txt")
+    inputs.files(cp)
+    outputs.file(out)
+    doLast { out.get().asFile.writeText(cp.asPath) }
+}
+
+// CI runs the JVM tests without Gradle on a machine that Gradle's plugins do not support.
+tasks.register("jvmTestClasspath") {
+    group = "verification"
+    description = "Compile the JVM tests and write their classpath to build/jvm-test-classpath.txt."
+    val cp = jvmTestCompilation.output.allOutputs + jvmTestCompilation.runtimeDependencyFiles
+    val out = layout.buildDirectory.file("jvm-test-classpath.txt")
     inputs.files(cp)
     outputs.file(out)
     doLast { out.get().asFile.writeText(cp.asPath) }
