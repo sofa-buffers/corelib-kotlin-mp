@@ -1270,7 +1270,9 @@ public class OStream(
                     c < 0x800 -> bytes += 2
                     c in 0xD800..0xDBFF && i + 1 < len && s[i + 1].code in 0xDC00..0xDFFF -> {
                         bytes += 4
-                        i++
+                        // Not `i++`: as the last expression of a branch, its value
+                        // becomes an object on Kotlin/Native.
+                        i += 1
                     }
                     c in 0xD800..0xDFFF -> throw SofabException(
                         SofabError.ARGUMENT,
