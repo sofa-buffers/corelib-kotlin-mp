@@ -86,8 +86,11 @@ kotlin {
 rootProject.plugins.withType<YarnPlugin> {
     rootProject.extensions.configure<YarnRootExtension> {
         resolution("diff", "^8.0.4")
-        resolution("glob", "^14.0.6")
-        resolution("minimatch", "^11.0.8")
+        // Karma, which runs the tests in a browser, needs the old versions of these two.
+        if (!rootProject.hasProperty("sofab.browser")) {
+            resolution("glob", "^14.0.6")
+            resolution("minimatch", "^11.0.8")
+        }
         resolution("serialize-javascript", "^7.1.3")
     }
 }
