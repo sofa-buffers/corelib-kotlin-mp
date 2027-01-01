@@ -28,15 +28,18 @@ class JsAllocationTest {
         return (m.heapUsed as Double) + (m.arrayBuffers as Double)
     }
 
-    /** Bytes per run. Few enough runs that no collection hides what they allocate. */
+    /**
+     * Bytes per run: the median, as a collection in between makes a single reading too low.
+     * Few runs, so that this is rare.
+     */
     private fun perRun(body: () -> Unit): Double {
-        repeat(2_000) { body() }
-        return (1..5).minOf {
+        repeat(300) { body() }
+        return List(7) {
             collect()
             val before = inUse()
             repeat(RUNS) { body() }
             (inUse() - before) / RUNS
-        }
+        }.sorted()[3]
     }
 
     private fun check(what: String, run: (size: Int) -> () -> Unit) {
@@ -74,13 +77,17 @@ class JsAllocationTest {
     }
 
     @Test
-    fun aDecodeDoesNotGrowWithTheMessage() {
+    fun aDecodeInOnePieceDoesNotGrowWithTheMessage() {
         check("one piece") { size ->
             val wire = message(size)
             val input = IStream()
             val visitor = object : Visitor {};
             { input.reset(); input.feed(wire, 0, wire.size, visitor) }
         }
+    }
+
+    @Test
+    fun aDecodeInPiecesDoesNotGrowWithTheMessage() {
         check("pieces of 64 bytes") { size ->
             val wire = message(size)
             val input = IStream()
@@ -93,6 +100,6 @@ class JsAllocationTest {
     }
 
     private companion object {
-        const val RUNS = 200
+        const val RUNS = 30
     }
 }
