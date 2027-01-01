@@ -501,7 +501,9 @@ public class IStream {
                     }
                 } else if (p < end && data[p] >= 0) {
                     value = data[p].toLong()
-                    p++
+                    // Not `p++`: as the last expression of a branch, its value becomes
+                    // an object on Kotlin/Native.
+                    p += 1
                 } else {
                     value = readWord(data, p, end)
                     val q = scratchPos
@@ -863,7 +865,7 @@ public class IStream {
             } else if (p < end && data[p] >= 0) {
                 // Single-byte element in the buffer's last nine bytes.
                 value = data[p].toLong()
-                p++
+                p += 1 // not `p++`, see [decode]
             } else {
                 val tail = readWord(data, p, end)
                 if (scratchPos < 0) {
@@ -937,7 +939,7 @@ public class IStream {
                 }
             } else if (p < end && data[p] >= 0) {
                 raw = data[p].toLong()
-                p++
+                p += 1 // not `p++`, see [decode]
             } else {
                 val tail = readWord(data, p, end)
                 if (scratchPos < 0) {

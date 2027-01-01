@@ -272,7 +272,8 @@ Allocations after construction:
 | JS | one or two typed-array views | every float array written, or read through `arrayBulk` |
 | JS | the `Long` objects of the runtime | every 64-bit value |
 
-`AllocationTest` measures this on the JVM. On JS and native it is not tested.
+`AllocationTest` measures this on the JVM, `NativeAllocationTest` on native. `JsAllocationTest`
+checks on Node that the allocations do not grow with the message.
 
 Values the encoder does not write as they are:
 
