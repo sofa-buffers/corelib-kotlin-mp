@@ -141,6 +141,12 @@ jobs:
       - name: Test
         run: ./gradlew kotlinUpgradeYarnLock jsBrowserTest -Psofab.browser --stacktrace
 
+      - name: Check that tests ran
+        run: |
+          n=$(cat build/test-results/jsBrowserTest/*.xml | grep -c '<testcase ')
+          echo "$n tests ran in Chrome"
+          [ "$n" -gt 0 ]
+
   # Kotlin/Native does not run on ARM Linux, so the tests are built on x64.
   linux-arm64-build:
     name: Build the tests (linuxArm64)
