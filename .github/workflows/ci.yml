@@ -120,6 +120,112 @@ jobs:
       - name: Build & test (all targets)
         run: ./gradlew build --stacktrace
 
+  browser:
+    name: Test (headless Chrome)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up JDK
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v5
+
+      # The browser test runner is not in the checked-in lock file, as nothing else
+      # needs its packages.
+      - name: Test
+        run: ./gradlew kotlinUpgradeYarnLock jsBrowserTest -Psofab.browser --stacktrace
+
+  # Kotlin/Native does not run on ARM Linux, so the tests are built on x64.
+  linux-arm64-build:
+    name: Build the tests (linuxArm64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up JDK
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v5
+
+      - name: Cache Kotlin/Native toolchain
+        uses: actions/cache@v6
+        with:
+          path: ~/.konan
+          key: konan-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties', 'build.gradle.kts') }}
+          restore-keys: konan-${{ runner.os }}-
+
+      - name: Build
+        run: ./gradlew linkDebugTestLinuxArm64 --stacktrace
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: tests-linux-arm64
+          path: build/bin/linuxArm64/debugTest/test.kexe
+          if-no-files-found: error
+          retention-days: 1
+
+  linux-arm64:
+    name: Test (linuxArm64)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    needs: linux-arm64-build
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: tests-linux-arm64
+
+      - name: Test
+        run: |
+          chmod +x test.kexe
+          ./test.kexe
+
+  big-endian:
+    name: Big endian (s390x)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up JDK
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v5
+
+      - name: Build the JVM tests
+        run: ./gradlew jvmTestClasspath --stacktrace
+
+      - name: Download the JUnit console
+        run: |
+          curl -fsSL --retry 3 -o junit.jar https://repo.maven.apache.org/maven2/org/junit/platform/junit-platform-console-standalone/1.10.1/junit-platform-console-standalone-1.10.1.jar
+          echo "b42eaa53d13576d17db5fb8b280722a6ae9e36daf95f4262bc6e96d4cb20725f  junit.jar" | sha256sum -c
+
+      - uses: docker/setup-qemu-action@v4
+        with:
+          platforms: s390x
+
+      # Not the allocation tests: they depend on what the JIT has compiled.
+      - name: Test
+        run: |
+          docker run --rm --platform linux/s390x -v "$PWD:$PWD" -v "$HOME/.gradle:$HOME/.gradle:ro" -w "$PWD" \
+            eclipse-temurin:21-jre java -Dsofab.vectors=assets/test_vectors.json -jar junit.jar execute \
+            -cp "$(cat build/jvm-test-classpath.txt)" --scan-classpath \
+            --exclude-classname '.*AllocationTest' --details=summary
+
   coverage-badge:
     name: Coverage
     runs-on: ubuntu-latest
