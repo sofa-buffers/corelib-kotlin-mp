@@ -15,7 +15,7 @@ package org.sofabuffers.sofab
  * Nothing here touches the wire. These are the operations a generated message
  * class performs *around* a [Visitor] callback: put an element at the index its
  * id names, grow a primitive array as elements actually arrive, reserve a matrix
- * row. Their code has the same shape for every schema — a `count`, a `maxlen` or
+ * row — and, before encoding, convert or compare such a field. Their code has the same shape for every schema — a `count`, a `maxlen` or
  * a capacity arrives as an argument and an element type as an overload — which is
  * why they live in the corelib rather than being emitted, rationale and all, into
  * every generated package (generator#345).
@@ -757,6 +757,30 @@ public object Seq {
         val out = ByteArray(values.size)
         for (i in values.indices) out[i] = if (values[i]) 1 else 0
         return out
+    }
+
+    /**
+     * Whether an array whose elements are arrays themselves (or blobs) equals
+     * another: same length, and [same] true for every pair of rows.
+     *
+     * The comparison a generated encoder makes between such a field and its
+     * declared default (MESSAGE_SPEC §2). `==` on two lists cannot make it for
+     * primitive rows: it compares two arrays as objects, so two rows with the same
+     * content differ. What compares two rows depends on the element type, so the
+     * caller passes it: `contentEquals` for a [ByteArray] or any other primitive
+     * row, `==` for strings, and for a third level a lambda that calls this function
+     * again. Nothing is compared when the lengths differ, and no row after the first
+     * difference.
+     *
+     * @param a the field
+     * @param b the default
+     * @param same whether two rows are equal
+     * @return whether the two arrays hold the same rows
+     */
+    public inline fun <A, B> rowsEqual(a: List<A>, b: List<B>, same: (A, B) -> Boolean): Boolean {
+        if (a.size != b.size) return false
+        for (i in a.indices) if (!same(a[i], b[i])) return false
+        return true
     }
 
     /**

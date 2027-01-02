@@ -228,6 +228,7 @@ them.
 | `Seq.reserveRowBytes` … `reserveRowBooleans`, `Seq.reserveRowList` | create a matrix row |
 | `Seq.checkIndex` | check an element index without creating anything |
 | `Seq.ensureCap` | grow an array as its elements arrive |
+| `Seq.rowsEqual` | compare two arrays of arrays (or of blobs) row by row, with a comparison you pass |
 | `Seq.ARRAY_INIT_CAP`, `Seq.EMPTY_BYTES` … `EMPTY_BOOLEANS` | first array reservation, shared empty arrays |
 | `Seq.boolsToBytes` | convert a boolean array for encoding |
 | `PayloadAcc` | join a payload that arrives in pieces; also a `FlushSink` that collects a whole message |
